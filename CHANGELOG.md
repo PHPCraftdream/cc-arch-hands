@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The silence cycle of the checkpoint-watch mod (`/checkpoint-idle`) took a session that waited for its own background work for an idle one: with a `gh run watch` on a 30-minute CI run in the background, the checkpoint and compaction started 14 seconds before the watcher's notification, which was then held instead of waking the session. The mod now records a main-loop tool result that leaves work running (a shell command sent to the background, a `Monitor` with a deadline) and closes it on the task notification that reports its end or on `TaskStop`; while such a task is open, or a subagent is still at work, the silence timer waits, at most until 50 minutes of silence. A task whose end is never reported stops counting two hours after it started. The list survives a hot reload of the mod. A timer that ran out just before a turn began and ended no longer starts a cycle for that older silence.
+
 - After `/compact` the statusLine kept no context gauge until the first answer: the envelope carries no usage then and the transcript scan stops at the compaction boundary. It now reads `[░░░░░░░░░░] 0% (0k/1M)` while a compaction is the last thing in the transcript, and measures again with the first answer. A session with no transcript yet still shows no gauge.
 
 ### Changed

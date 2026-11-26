@@ -7,7 +7,8 @@
 // next $.command.run until someone types. The cycle in flight is kept in
 // $.state, so a hot reload of the mod picks it up again.
 // The same cycle also starts after N minutes of silence (`cahCheckpointIdle`,
-// local file over user file) once the context holds at least 200k tokens.
+// local file over user file) once the context holds at least 200k tokens; it
+// waits for background work the session is still running.
 // Pure logic: all I/O goes through the `$` each hook receives. Claude Code's
 // validator follows `$` only into top-level functions, so the engine state `w`
 // is passed explicitly instead of closed over.
@@ -59,6 +60,16 @@ export const IDLE_MAX_MINUTES = 50;
 // Claude Code's own floor for compacting an idle session.
 export const IDLE_MIN_TOKENS = 200_000;
 const QUEUED_MEMORY = 50;
+// Background work of the main loop (a shell command sent to the background, a
+// monitor, a subagent) wakes the session when it ends, so silence beside it is
+// not idleness: the silence cycle waits for it, up to IDLE_MAX_MINUTES of silence.
+// A task whose end was never reported is forgotten after BACKGROUND_MAX_MS.
+export const BACKGROUND_MAX_MS = 2 * 60 * 60_000;
+const BACKGROUND_MEMORY = 100;
+const BUSY_AGENT = Object.freeze(['pending', 'running', 'waiting']);
+const TASK_NOTICE = /<task-notification>[\s\S]*?<\/task-notification>/g;
+const TASK_ID = /<task-id>([^<]+)<\/task-id>/;
+const TASK_STATUS = /<status>([^<]+)<\/status>/;
 // No checkpoint name in here: a turn that names it is taken for the cycle's own.
 export const COMPACT_INSTRUCTIONS = 'cah checkpoint-watch: the session state was just saved to a checkpoint '
   + 'that is restored right after this compaction; keep the summary brief.';
@@ -202,6 +213,8 @@ export function createWatchState({ threshold = THRESHOLD, limitMs = CYCLE_LIMIT_
     idleSeq: 0,
     // A cycle that the silence timer started failed: no new one until the context shrinks.
     idleBlocked: false,
+    // Background tasks the main loop started and no notification has ended: id → forget-after (ms).
+    background: new Map(),
     cycle: null,
     // Prompts queued behind a running turn, by text: a held turn they start gets their origin.
     queued: new Map(),
@@ -243,7 +256,9 @@ function persist(w, $) {
 // would take Claude Code's idle compaction for a threshold one and let it pass.
 function persistActivity(w, $) {
   try {
-    $.state.set(ACTIVITY_STATE, { mainTurn: w.mainTurn, lastTurnEnd: w.lastTurnEnd }).catch(() => {});
+    $.state.set(ACTIVITY_STATE, {
+      mainTurn: w.mainTurn, lastTurnEnd: w.lastTurnEnd, background: [...w.background],
+    }).catch(() => {});
   } catch { /* no state on this host */ }
 }
 
@@ -253,6 +268,9 @@ export async function restoreActivity(w, $) {
   if (!saved || w.mainTurn !== null || w.lastTurnEnd !== null) return;
   w.mainTurn = typeof saved.mainTurn === 'string' ? saved.mainTurn : null;
   w.lastTurnEnd = Number.isFinite(saved.lastTurnEnd) ? saved.lastTurnEnd : null;
+  for (const entry of Array.isArray(saved.background) ? saved.background : []) {
+    if (Array.isArray(entry) && typeof entry[0] === 'string' && Number.isFinite(entry[1])) w.background.set(entry[0], entry[1]);
+  }
   if (w.mainTurn === null && w.lastTurnEnd !== null) await armIdle(w, $, Date.now() - w.lastTurnEnd);
 }
 
@@ -490,23 +508,85 @@ export async function armIdle(w, $, silentMs = 0) {
   const seq = w.idleSeq;
   const config = await idleConfig($);
   if (!config || seq !== w.idleSeq || w.cycle || w.mainTurn !== null) return;
-  const timer = $.clock.after(Math.max(0, config.minutes * 60_000 - silentMs), () => {
+  setIdleTimer(w, $, Math.max(0, config.minutes * 60_000 - silentMs));
+}
+
+function setIdleTimer(w, $, ms) {
+  const timer = $.clock.after(ms, () => {
     Promise.resolve().then(() => idleFire(w, $, timer)).catch(() => {});
   });
   w.idleTimer = timer;
 }
 
+// A main-loop tool call that left work running in the background (a shell command's
+// `backgroundTaskId`, a monitor with a deadline) or stopped one (TaskStop).
+function noteBackground(w, $, tool, out) {
+  const r = out?.result;
+  if (!r || typeof r !== 'object') return;
+  let id = null;
+  let until = Date.now() + BACKGROUND_MAX_MS;
+  if (typeof r.backgroundTaskId === 'string') id = r.backgroundTaskId;
+  else if (tool === 'Monitor' && typeof r.taskId === 'string' && r.persistent !== true && r.timeoutMs > 0) {
+    id = r.taskId;
+    until = Date.now() + Math.min(r.timeoutMs, BACKGROUND_MAX_MS);
+  } else if (tool === 'TaskStop' && typeof r.task_id === 'string') {
+    if (w.background.delete(r.task_id)) persistActivity(w, $);
+    return;
+  }
+  if (!id) return;
+  w.background.delete(id);
+  w.background.set(id, until);
+  if (w.background.size > BACKGROUND_MEMORY) w.background.delete(w.background.keys().next().value);
+  persistActivity(w, $);
+}
+
+// A task notification that reports an end (`completed`, `failed`, `stopped`) closes its task.
+function noteTaskEnd(w, $, text) {
+  if (typeof text !== 'string' || w.background.size === 0) return;
+  let closed = false;
+  for (const notice of text.match(TASK_NOTICE) ?? []) {
+    const id = TASK_ID.exec(notice)?.[1].trim();
+    const status = TASK_STATUS.exec(notice)?.[1].trim();
+    if (id && status && status !== 'running' && w.background.delete(id)) closed = true;
+  }
+  if (closed) persistActivity(w, $);
+}
+
+// Work that will wake the session by itself: a background task still open, or a subagent still at work.
+export async function backgroundBusy(w, $, now = Date.now()) {
+  for (const [id, until] of w.background) if (until <= now) w.background.delete(id);
+  if (w.background.size > 0) return true;
+  try {
+    const agents = await $.agent.list();
+    return Array.isArray(agents) && agents.some((agent) => BUSY_AGENT.includes(agent?.status));
+  } catch { return false; }
+}
+
 async function idleFire(w, $, timer) {
   if (w.idleTimer !== timer) return;
   w.idleTimer = null;
+  const seq = w.idleSeq;
+  // A turn that began, or began and ended, while this waited has its own timer.
+  const stale = () => seq !== w.idleSeq || w.cycle || w.mainTurn !== null;
   const config = await idleConfig($);
-  if (!config || w.cycle || w.mainTurn !== null) return;
+  if (!config || stale()) return;
+  // Background work ends in a notification that wakes the session: wait for it, but not
+  // past IDLE_MAX_MINUTES of silence, where Claude Code's own idle compaction is near.
+  const silent = Date.now() - (w.lastTurnEnd ?? Date.now());
+  const left = IDLE_MAX_MINUTES * 60_000 - silent;
+  if (left >= 1000 && await backgroundBusy(w, $)) {
+    if (stale()) return;
+    say($, `silent for ${Math.round(silent / 60_000)} min, but background work is still running: `
+      + `waiting for it, at most ${Math.ceil(left / 60_000)} more min`);
+    setIdleTimer(w, $, left);
+    return;
+  }
   let tokens;
   try { tokens = (await $.session.usage()).context?.tokens; } catch { return; }
   if (typeof tokens !== 'number' || tokens < IDLE_MIN_TOKENS) { w.idleBlocked = false; return; }
   if (w.idleBlocked || !(await inGitRepo($))) return;
-  if (w.cycle || w.mainTurn !== null) return;
-  start(w, $, config.mode, false, `silent for ${config.minutes} min`, 'idle');
+  if (stale()) return;
+  start(w, $, config.mode, false, `silent for ${Math.max(config.minutes, Math.round(silent / 60_000))} min`, 'idle');
 }
 
 async function compact(w, $, c, attempt) {
@@ -634,6 +714,7 @@ export function registerCheckpointWatch(on, options = {}) {
   });
 
   on('prompt.submit', async ($, e, next) => {
+    if (e.origin?.kind === 'task-notification') noteTaskEnd(w, $, e.text);
     const c = w.cycle;
     if (!c) {
       rememberQueued(w, e);
@@ -681,6 +762,7 @@ export function registerCheckpointWatch(on, options = {}) {
       if (refused) return refused;
     }
     const result = await next(e);
+    if (e.agentId === undefined) noteBackground(w, $, e.tool, result);
     if (e.agentId === undefined && !w.cycle) await check(w, $, true).catch(() => {});
     return result;
   });

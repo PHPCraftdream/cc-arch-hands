@@ -24,6 +24,8 @@ export type CheckpointCycle = {
 export type TurnActivity = {
   mainTurn: string | null;
   lastTurnEnd: number | null;
+  /** Background tasks of the main loop that no notification has ended: `[id, forget-after ms]`. */
+  background: Array<[string, number]>;
 };
 
 declare module 'claude-code' {

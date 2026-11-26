@@ -8,6 +8,7 @@ import {
   registerCheckpointWatch, checkpointName, renderEvents, heldSection, findCheckpoint, ownTurn,
   COMPACT_INSTRUCTIONS, COMPACT_TRIES, COMPACT_RETRY_MS, DROP_REASON, HELD_TEXT_LIMIT,
   IDLE_MIN_MS, IDLE_SKIP_REASON, IDLE_MIN_TOKENS, idleOf, HOLD_REASON, MAX_DENIES, stopReason,
+  BACKGROUND_MAX_MS, backgroundBusy,
 } from '../templates/skills/checkpoint-watch/hooks/engine.mjs';
 import { readWatchState, updateWatch } from '../lib/checkpoint-watch.js';
 import { SettingsFileError } from '../lib/settings-file.js';
@@ -51,6 +52,10 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
     submitResult: null,
     // The session's $.state, by "plugin/key".
     state: new Map(),
+    // What $.agent.list() answers.
+    agents: [],
+    // When set, what the next tool.call resolves to (the tool's record under `result`).
+    toolResult: null,
     files, calls, timers,
   };
   const $ = {
@@ -61,6 +66,7 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
     },
     settings: { read: async (args) => h.bySource?.[args?.source] ?? h.settings },
     turn: { abort: async ({ turnId }) => { calls.abort.push(turnId); } },
+    agent: { list: async () => h.agents },
     command: {
       run: async (args) => {
         calls.command.push(args);
@@ -99,6 +105,7 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
     const next = async (x) => {
       if (event === 'prompt.submit') return x.context ? { text: x.text, context: x.context } : { text: x.text };
       if (event === 'session.compact') { calls.engineCompact.push(x.trigger); return { messages: [] }; }
+      if (event === 'tool.call' && h.toolResult) return { result: h.toolResult };
       return x;
     };
     return list.length ? list[0].hook($, e, next) : next(e);
@@ -442,6 +449,189 @@ describe('checkpoint-watch engine: silence timer', () => {
     assert.deepEqual(out, { skip: IDLE_SKIP_REASON });
     assert.equal(h.w.cycle.mode, 'commit');
     assert.equal(h.w.cycle.trigger, 'idle');
+  });
+
+  describe('background work', () => {
+    const MIN = 60_000;
+    const notice = (id, status = 'completed') => ({
+      origin: { kind: 'task-notification' },
+      text: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>done</summary>\n</task-notification>`,
+    });
+    // One answered turn whose tool call left `result` behind; the context is below the threshold.
+    async function turnWith(h, tool, result, turnId = 'T1') {
+      h.percent = 40;
+      await h.emit('turn.start', { turnId, text: 'work' });
+      h.toolResult = result;
+      await h.emit('tool.call', { tool });
+      h.toolResult = null;
+      await h.emit('turn.complete', { turnId, reason: 'answer' });
+      await h.flush(0);
+    }
+    function silenceHarness() {
+      const h = harness({ mode: null });
+      h.bySource = { local: idleOn(), user: {} };
+      return h;
+    }
+    // The timer armed while it waits for background work: the rest up to 50 minutes of silence.
+    const waiting = (h) => h.timers.filter((t) => !t.done && t.ms > 19 * MIN && t.ms <= 20 * MIN);
+    const waitLines = (h) => h.calls.log.filter((line) => line.includes('background work is still running'));
+
+    it('waits for a background command, and its notification ends the wait (the CI-watch case)', async () => {
+      const h = silenceHarness();
+      await turnWith(h, 'Bash', { stdout: '', backgroundTaskId: 'bag6ayqox' });
+      assert.deepEqual([...h.w.background.keys()], ['bag6ayqox']);
+      h.w.lastTurnEnd = Date.now() - 30 * MIN;
+      await h.fireSilence(30);
+      assert.equal(h.w.cycle, null, 'no cycle while the watcher runs');
+      assert.deepEqual(h.calls.command, []);
+      assert.equal(waiting(h).length, 1, 're-armed for the rest of the 50 minutes');
+      assert.equal(waitLines(h).length, 1);
+      assert.match(waitLines(h)[0], /silent for 30 min, .* at most 20 more min/);
+
+      const passed = await h.emit('prompt.submit', notice('bag6ayqox'));
+      assert.equal(passed.text, notice('bag6ayqox').text, 'the notification reaches the session');
+      assert.equal(h.w.background.size, 0);
+      await h.emit('turn.start', { turnId: 'T2', text: notice('bag6ayqox').text });
+      assert.equal(waiting(h).length, 0, 'the woken turn disarms the wait');
+      await h.emit('turn.complete', { turnId: 'T2', reason: 'answer' });
+      await h.flush(0);
+      await h.fireSilence(30);
+      assert.equal(h.w.cycle.trigger, 'idle', 'real silence after it starts the cycle');
+    });
+
+    it('stops waiting at 50 minutes of silence', async () => {
+      const h = silenceHarness();
+      await turnWith(h, 'Bash', { backgroundTaskId: 'srv' });
+      h.w.lastTurnEnd = Date.now() - 30 * MIN;
+      await h.fireSilence(30);
+      const [timer] = waiting(h);
+      h.w.lastTurnEnd = Date.now() - 50 * MIN;
+      timer.done = true;
+      timer.fn();
+      await h.flush(0);
+      assert.equal(h.w.cycle.trigger, 'idle');
+      assert.ok(h.calls.log.some((line) => line.includes('silent for 50 min: saving checkpoint')));
+      assert.equal(waitLines(h).length, 1, 'said once');
+
+      const late = silenceHarness();
+      late.bySource = { local: idleOn('checkpoint', 50), user: {} };
+      await turnWith(late, 'Bash', { backgroundTaskId: 'srv' });
+      late.w.lastTurnEnd = Date.now() - 50 * MIN;
+      await late.fireSilence(50);
+      assert.equal(late.w.cycle.trigger, 'idle', 'a 50-minute setting never waits');
+    });
+
+    it('a failed, stopped or TaskStop-ped task no longer holds the cycle back; other notices change nothing', async () => {
+      for (const end of ['failed', 'stopped', 'TaskStop']) {
+        const h = silenceHarness();
+        await turnWith(h, 'Bash', { backgroundTaskId: 'b1' });
+        await h.emit('prompt.submit', notice('other'));
+        await h.emit('prompt.submit', notice('b1', 'running'));
+        await h.emit('prompt.submit', { origin: { kind: 'composer' }, text: notice('b1').text });
+        assert.equal(h.w.background.size, 1, end);
+        if (end === 'TaskStop') await turnWith(h, 'TaskStop', { message: 'stopped', task_id: 'b1', task_type: 'shell' }, 'T2');
+        else await h.emit('prompt.submit', notice('b1', end));
+        assert.equal(h.w.background.size, 0, end);
+        await h.fireSilence(30);
+        assert.equal(h.w.cycle?.trigger, 'idle', end);
+      }
+    });
+
+    it('one notification text may close several tasks', async () => {
+      const h = silenceHarness();
+      await turnWith(h, 'Bash', { backgroundTaskId: 'a' });
+      await turnWith(h, 'PowerShell', { backgroundTaskId: 'b' }, 'T2');
+      await h.emit('prompt.submit', { origin: { kind: 'task-notification' }, text: notice('a').text + notice('b', 'failed').text });
+      assert.equal(h.w.background.size, 0);
+    });
+
+    it('a monitor counts until its deadline, a persistent one and a subagent\'s command never', async () => {
+      const h = silenceHarness();
+      await turnWith(h, 'Monitor', { taskId: 'm1', timeoutMs: 10 * MIN });
+      await turnWith(h, 'Monitor', { taskId: 'm2', timeoutMs: 0, persistent: true }, 'T2');
+      h.percent = 40;
+      h.toolResult = { backgroundTaskId: 'sub' };
+      await h.emit('tool.call', { tool: 'Bash', agentId: 'sub-1' });
+      h.toolResult = null;
+      assert.deepEqual([...h.w.background.keys()], ['m1']);
+      assert.equal(await backgroundBusy(h.w, {}, Date.now() + 9 * MIN), true);
+      assert.equal(await backgroundBusy(h.w, {}, Date.now() + 11 * MIN), false, 'past its deadline');
+      assert.equal(h.w.background.size, 0);
+
+      await turnWith(h, 'Bash', { backgroundTaskId: 'old' }, 'T3');
+      assert.equal(await backgroundBusy(h.w, {}, Date.now() + BACKGROUND_MAX_MS - MIN), true);
+      assert.equal(await backgroundBusy(h.w, {}, Date.now() + BACKGROUND_MAX_MS + MIN), false, 'an end never reported is forgotten');
+    });
+
+    it('a subagent still at work holds the cycle back, an idle or ended one does not', async () => {
+      for (const [status, busy] of [['running', true], ['pending', true], ['waiting', true],
+        ['idle', false], ['completed', false], ['failed', false], ['killed', false]]) {
+        const h = silenceHarness();
+        h.agents = [{ id: 'a1', status }];
+        await answer(h);
+        h.w.lastTurnEnd = Date.now() - 30 * MIN;
+        await h.fireSilence(30);
+        assert.equal(h.w.cycle === null, busy, status);
+        assert.equal(waiting(h).length, busy ? 1 : 0, status);
+      }
+    });
+
+    it('a notification held by a running cycle still closes its task', async () => {
+      const h = silenceHarness();
+      await answer(h);
+      await h.fireSilence(30);
+      const name = h.w.cycle.name;
+      await h.emit('turn.start', { turnId: 'T3', text: `/checkpoint ${name}` });
+      h.toolResult = { backgroundTaskId: 'b1' };
+      await h.emit('tool.call', { tool: 'Bash' });
+      h.toolResult = null;
+      assert.equal(h.w.background.size, 1);
+      const out = await h.emit('prompt.submit', notice('b1'));
+      assert.deepEqual(out, { drop: DROP_REASON });
+      assert.equal(h.w.background.size, 0);
+      assert.equal(h.w.cycle.held.length, 1, 'and it is still written into the checkpoint');
+    });
+
+    it('survives a reload of the mod', async () => {
+      const h = silenceHarness();
+      await turnWith(h, 'Bash', { backgroundTaskId: 'b1' });
+      const saved = h.state.get('cah-checkpoint-watch/activity');
+      assert.equal(saved.background.length, 1);
+      assert.equal(saved.background[0][0], 'b1');
+      h.state.set('cah-checkpoint-watch/activity', { ...saved, lastTurnEnd: Date.now() - 30 * MIN });
+
+      const reloaded = silenceHarness();
+      reloaded.state = h.state;
+      await reloaded.emit('session.start', {});
+      assert.deepEqual([...reloaded.w.background.keys()], ['b1']);
+      await reloaded.flush(0);
+      assert.equal(reloaded.w.cycle, null, 'the re-armed timer waits too');
+      assert.equal(waiting(reloaded).length, 1);
+
+      const old = silenceHarness();
+      old.state = new Map([['cah-checkpoint-watch/activity', { mainTurn: null, lastTurnEnd: Date.now() }]]);
+      await old.emit('session.start', {});
+      assert.equal(old.w.background.size, 0, 'a state saved by an older mod has no list');
+    });
+
+    it('a turn that began and ended while the timer read the settings leaves the cycle to its own timer', async () => {
+      const h = silenceHarness();
+      await answer(h);
+      const settings = h.bySource.local;
+      let open;
+      const gate = new Promise((resolve) => { open = resolve; });
+      h.bySource = { get local() { return gate; }, user: {} };
+      const timer = h.silenceTimers(30)[0];
+      timer.done = true;
+      timer.fn();
+      await settle();
+      await h.emit('turn.start', { turnId: 'T2', text: 'more' });
+      await h.emit('turn.complete', { turnId: 'T2', reason: 'answer' });
+      open(settings);
+      await h.flush(0);
+      assert.equal(h.w.cycle, null, 'the timer that ran out before that turn starts nothing');
+      assert.equal(h.silenceTimers(30).filter((t) => !t.done).length, 1);
+    });
   });
 
   it('idleOf: nothing, off, a mode, clamped minutes', () => {

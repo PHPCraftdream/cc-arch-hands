@@ -713,6 +713,13 @@ Git repository, the mod runs steps 3–6 above: `/checkpoint`, compaction, held
 events, the commit (`/ccheckpoint-idle`) and `/resume`. A failed silence cycle
 blocks the next one until the context shrinks.
 
+Silence beside background work is not idleness: while a background command or
+monitor the session started has not reported its end (a `gh run watch` on a CI
+run, a build), or a subagent is still at work, the timer waits. The task's
+notification starts a turn and the timer starts over after it. The wait ends at
+50 minutes of silence, where the cycle runs anyway; a task whose end is never
+reported stops counting two hours after it started.
+
 Claude Code's own idle compaction (`idleCompaction`) fires about 54 minutes into
 the silence, only with the one-hour prompt cache, and has no setting for that
 delay; the silence timer comes first (at most 50 minutes), so the checkpoint is

@@ -15,6 +15,12 @@ checkpoint-watch cycle: `/checkpoint watch-<date>-<time>`, compaction, held
 events and (for `/ccheckpoint-idle`) the commit of that one file, then
 `/resume`. See `/checkpoint-watch` for the details of the cycle.
 
+Silence beside background work is not idleness. While a background command or
+monitor the session started has not reported its end, or a subagent is still at
+work, the timer waits for it: its notification starts a turn, and the timer
+starts over after that turn. The wait ends at 50 minutes of silence, where the
+cycle runs anyway.
+
 It starts before Claude Code's own idle compaction (about 54 minutes into the
 silence, only with the one-hour prompt cache), so the checkpoint comes first and
 that compaction finds nothing left to do. There is no Claude Code setting for
