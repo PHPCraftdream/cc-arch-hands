@@ -787,12 +787,17 @@ findings as a file. The agent ends by calling `dump_result` once with a title an
 (key points, details with `file:line` or URL references, what was not verified, next steps); the main session gives
 you the path and the key points. An agent never sees the skill's text, so the skill makes the main session end the
 `prompt` of every agent the run launches (the named one, helpers, `Explore`, a synthesis agent) with the same
-self-contained block: the full tool name, a `ToolSearch` fallback, "call it yourself, once, never write the report with
-`Write`, `Edit` or `Bash`", "answer with the path from `Saved:`, never a guessed one" and "if the tool fails, return the
-report as text and do not claim a file". Afterwards the main session checks the agents one by one: a reply with a path
-is that agent's report; findings without a path are saved by the main session under a line naming the author; a bare
-status or error is not a report; a synthesis agent gets the real paths of the earlier reports. When no session has
-the tool the dump is printed as text. The skill is manual only: nothing launches an agent unless you type `/research`.
+self-contained block: the full tool name, a `ToolSearch` fallback, "this call is mandatory and the last one before your
+reply, even in a read-only role, and nobody saves the report for you", "call it yourself, once, never write the report
+with `Write`, `Edit` or `Bash`", "answer with the path from `Saved:`, never a guessed one" and "if the tool fails,
+return the report as text and do not claim a file". The main session never calls `dump_result` itself: every report is
+saved by the agent that wrote it. Afterwards the main session checks the agents one by one: a reply with a path is
+that agent's report; findings without a path make it continue the agent once with a message to save, and if that fails
+it prints the findings as text, says which agent did not save and suggests running the task again with
+`general-purpose`; a bare status or error is not a report; a synthesis agent gets the real paths of the earlier
+reports; a task is closed only when its agent saved a report. `Explore` is the agent most likely to skip the call (its
+built-in rules forbid creating a file of any kind), so name `general-purpose` or another agent when the report must be
+saved. The skill is manual only: nothing launches an agent unless you type `/research`.
 
 The file is written by the `dump-result` MCP server in `scripts/mcp-server.mjs` of the skill's folder (Node built-ins
 only). The folder also holds `.claude-plugin/plugin.json` and `.mcp.json`, so Claude Code loads it from
