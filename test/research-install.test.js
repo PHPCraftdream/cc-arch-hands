@@ -14,7 +14,8 @@ const TREE = ['.claude-plugin/plugin.json', '.mcp.json', 'SKILL.md', 'scripts/mc
 const SERVER = 'scripts/mcp-server.mjs';
 const SERVER_FILE = fileURLToPath(new URL(`../templates/skills/research/${SERVER}`, import.meta.url));
 const SERVER_ARG = '${CLAUDE_PLUGIN_ROOT}/scripts/mcp-server.mjs';
-const { call, ok } = cliCaller();
+// A set CCGP_HOME or CLAUDE_CONFIG_DIR would send a global install into real profiles.
+const { call, ok } = cliCaller({ CCGP_HOME: '', CLAUDE_CONFIG_DIR: '' });
 
 const files = new Map(embeddedTemplates().skillTree('research').map((f) => [f.relPath, f.bytes]));
 const text = (rel) => files.get(rel).toString('utf8');
@@ -32,6 +33,14 @@ const skillDir = (homeDir) => join(homeDir, '.claude', 'skills', 'research');
 function state(homeDir, name = 'research') {
   const rows = ok(homeDir, 'list', '--json').stdout.trim().split('\n').map((line) => JSON.parse(line));
   return rows.find((r) => r.kind === 'skill' && r.name === name).state;
+}
+
+// The tool name the shipped server lists, asked the way Claude Code asks.
+async function exposedToolName(t) {
+  const server = startMcpServer(t, SERVER_FILE);
+  const [tool] = (await server.call('tools/list')).result.tools;
+  await server.close();
+  return tool.name;
 }
 
 const missingCount = (homeDir) => Number(call(homeDir, 'doctor').stdout.match(/missing: (\d+)/)[1]);
@@ -68,13 +77,40 @@ describe('research skill: what the template ships', () => {
     assert.match(front, /^disable-model-invocation: true$/m);
     assert.match(front, /^argument-hint: "@agent-name <instructions>"$/m);
 
-    const server = startMcpServer(t, SERVER_FILE);
-    const [tool] = (await server.call('tools/list')).result.tools;
-    await server.close();
-    assert.ok(skill.includes(`\`${tool.name}\``), 'the skill names the tool the server exposes');
+    const tool = await exposedToolName(t);
+    assert.ok(skill.includes(`\`${tool}\``), 'the skill names the tool the server exposes');
     for (const name of Object.keys(manifest('.mcp.json').mcpServers)) assert.ok(skill.includes(`\`${name}\``), name);
     assert.ok(skill.includes(manifest('.claude-plugin/plugin.json').name));
     assert.match(skill, /ToolSearch/, 'a deferred tool is loaded before the call');
+  });
+
+  it('puts the dump rules into the prompt of every agent, in a block an agent can follow alone', async (t) => {
+    const skill = text('SKILL.md');
+    assert.match(skill, /\*\*Every `Agent` call of the run ends its `prompt` with the block below, verbatim:/);
+    assert.match(skill, /`Explore`/, 'a read-only exploration agent is named among those that get the block');
+
+    const block = skill.match(/```\nTask id: #<id>[\s\S]*?\n```/)[0];
+    const [server] = Object.keys(manifest('.mcp.json').mcpServers);
+    const plugin = manifest('.claude-plugin/plugin.json').name;
+    // How Claude Code names a plugin server's tool: characters outside A-Za-z0-9_- become _.
+    const part = (s) => s.replace(/[^A-Za-z0-9_-]/g, '_');
+    const fullName = `mcp__plugin_${part(plugin)}_${part(server)}__${part(await exposedToolName(t))}`;
+    assert.ok(block.includes(`\`${fullName}\``), `the block gives the full tool name ${fullName}`);
+    assert.match(block, /find it first with ToolSearch \(query `dump_result`\)/);
+    assert.match(block, /yourself, exactly once/);
+    assert.match(block, /`Saved:` answer/);
+    assert.match(block, /Never write the report with Write, Edit or Bash/);
+    assert.match(block, /Never claim a file was written/);
+    assert.doesNotMatch(block, /this skill|the skill/i, 'an agent never sees the skill, so the block cannot point to it');
+  });
+
+  it('has the coordinator check one saved report per agent', () => {
+    const skill = text('SKILL.md');
+    assert.match(skill, /Check every agent that finished, one by one/);
+    assert.match(skill, /Prepared by\s+<agent>, saved by the coordinator/);
+    assert.match(skill, /only a status or an error and no findings: that is not a\s+report/);
+    assert.match(skill, /ends with exactly one saved report/);
+    assert.match(skill, /actual\s+paths[\s\S]*never a path promised/);
   });
 
   it('holds no Cyrillic and names no language', () => {

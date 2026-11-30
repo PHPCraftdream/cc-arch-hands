@@ -785,9 +785,14 @@ settings lock. It runs for subagents too; a running session may keep the hooks i
 `/research @agent-name <instructions>` hands a read-only research task to the named sub-agent and keeps its
 findings as a file. The agent ends by calling `dump_result` once with a title and the full Markdown dump
 (key points, details with `file:line` or URL references, what was not verified, next steps); the main session gives
-you the path and the key points. When the agent cannot call the tool, the main session saves the dump itself, and
-when no session has the tool the dump is printed as text. The skill is manual only: nothing launches an agent unless
-you type `/research`.
+you the path and the key points. An agent never sees the skill's text, so the skill makes the main session end the
+`prompt` of every agent the run launches (the named one, helpers, `Explore`, a synthesis agent) with the same
+self-contained block: the full tool name, a `ToolSearch` fallback, "call it yourself, once, never write the report with
+`Write`, `Edit` or `Bash`", "answer with the path from `Saved:`, never a guessed one" and "if the tool fails, return the
+report as text and do not claim a file". Afterwards the main session checks the agents one by one: a reply with a path
+is that agent's report; findings without a path are saved by the main session under a line naming the author; a bare
+status or error is not a report; a synthesis agent gets the real paths of the earlier reports. When no session has
+the tool the dump is printed as text. The skill is manual only: nothing launches an agent unless you type `/research`.
 
 The file is written by the `dump-result` MCP server in `scripts/mcp-server.mjs` of the skill's folder (Node built-ins
 only). The folder also holds `.claude-plugin/plugin.json` and `.mcp.json`, so Claude Code loads it from

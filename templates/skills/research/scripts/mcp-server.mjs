@@ -10,7 +10,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_AUTO_SUFFIX = 99;
 const LATEST_PROTOCOL = '2025-06-18';
 const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 
 const TOOL = {
   name: 'dump_result',
@@ -38,10 +38,9 @@ function slugify(text) {
   const slug = text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-  return slug || 'dump';
+    .replace(/^-+|-+$/g, '');
+  // Cut by code point: a UTF-16 cut can leave half of a surrogate pair.
+  return Array.from(slug).slice(0, 60).join('').replace(/-+$/g, '') || 'dump';
 }
 
 function stamp() {

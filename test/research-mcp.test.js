@@ -181,6 +181,16 @@ describe('dump_result: where and how a dump is written', () => {
     await server.close();
   });
 
+  it('cuts the slug between code points, never inside a surrogate pair', async (t) => {
+    const { project, server } = setup(t);
+    const astral = '\u{1d538}'; // a letter outside the BMP: two UTF-16 units
+    const cut = saved(project, (await server.tool(TOOL, { title: `${'x'.repeat(59)}${astral}tail`, content: 'x' })).text);
+    assert.match(cut.rel, new RegExp(`-x{59}${astral}\\.md$`, 'u'));
+    assert.equal(cut.rel.includes('�'), false, 'no replacement character in the name');
+    assert.equal(existsSync(cut.path), true, 'the reported path is the file on disk');
+    await server.close();
+  });
+
   it('adds the title as an H1 unless the content already starts with one', async (t) => {
     const { project, server } = setup(t);
     const write = async (args) => readFileSync(saved(project, (await server.tool(TOOL, args)).text).path, 'utf8');
@@ -261,7 +271,7 @@ describe('dump_result: refusals leave nothing behind', () => {
     const { project, server } = setup(t);
     const names = [
       '../escape', '..', 'a/b', 'a\\b', '/abs', 'C:\\x', 'a:b', 'a*b', '.hidden', '.md', '   ',
-      'trailing.', 'con', 'NUL.txt', 'lpt1', 'Com9.log',
+      'trailing.', 'con', 'NUL.txt', 'lpt1', 'Com9.log', 'COM0', 'lpt0.txt', 'com¹', 'LPT².log', 'Com³',
     ];
     for (const filename of names) {
       const { text, isError } = await server.tool(TOOL, { content: 'x', filename });
