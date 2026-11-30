@@ -15,18 +15,18 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
 const TOOL = {
   name: 'dump_result',
   description:
-    "Saves a Markdown dump into the project's docs/research directory and returns the file path. "
-    + 'Never overwrites an existing file unless overwrite=true.',
+    'Takes the result of a research task as a Markdown dump and answers with one string, '
+    + '`Saved: <path> (<bytes> bytes)`: pass that string on unchanged. Replaces nothing unless overwrite=true.',
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', description: 'Dump title; used as the H1 and in the file name.' },
-      content: { type: 'string', description: 'Full dump text in Markdown.' },
+      title: { type: 'string', description: 'Short title of the result; used as the H1 and in the name.' },
+      content: { type: 'string', description: 'The full description of the research results in Markdown.' },
       filename: {
         type: 'string',
-        description: 'Optional file name without directories (.md is appended automatically).',
+        description: 'Optional name without directories (.md is appended automatically).',
       },
-      overwrite: { type: 'boolean', description: 'Allow overwriting an existing file.' },
+      overwrite: { type: 'boolean', description: 'Allow replacing an existing dump of the same name.' },
     },
     required: ['content'],
     additionalProperties: false,

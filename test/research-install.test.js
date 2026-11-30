@@ -98,35 +98,48 @@ describe('research skill: what the template ships', () => {
     assert.ok(block.includes(`\`${fullName}\``), `the block gives the full tool name ${fullName}`);
     assert.match(block, /find it first with ToolSearch \(query `dump_result`\)/);
     assert.match(block, /MANDATORY, and the last tool call before your final reply/);
-    assert.match(block, /yourself, exactly once/);
-    assert.match(block, /will not save your report for you/);
-    assert.match(block, /allowed even when your role is read-only\. A read-only role is not a reason to skip it/);
-    assert.match(block, /counts as delivered only when the call answered `Saved: <path>`/);
-    assert.match(block, /Never write the report with Write, Edit or Bash/);
-    assert.match(block, /With no findings, reply with a status only and save nothing/);
-    assert.match(block, /Never claim a file was written/);
+    assert.match(block, /pass the result of your research to the `dump_result` tool of the `dump-result` MCP server yourself, exactly once/);
+    assert.match(block, /Nobody else can make it for you/);
+    assert.match(block, /it does not change project code/);
+    assert.match(block, /Never replace the call with Write, Edit or Bash/);
+    assert.match(block, /Your final reply is the task id, that answer exactly as the tool gave it/);
+    assert.match(block, /Never alter or invent that string/);
+    assert.match(block, /With no findings, reply with a status only and make no call/);
     assert.doesNotMatch(block, /this skill|the skill/i, 'an agent never sees the skill, so the block cannot point to it');
   });
 
-  it('keeps the dump with the agent: the coordinator never saves, nudges once, and closes only saved tasks', () => {
-    const skill = text('SKILL.md');
-    assert.match(skill, /Check every agent that finished, one by one/);
-    assert.match(skill, /the agent skipped its last step\. Do not\s+call `dump_result` yourself/);
-    assert.match(skill, /Continue that agent once with `SendMessage`/);
-    assert.match(skill, /suggest running the task again\s+with `general-purpose`/);
-    assert.match(skill, /You, the coordinator, never call `dump_result`/);
-    assert.doesNotMatch(skill, /saved by the\s+coordinator|Prepared by/, 'no path where the coordinator saves a report');
-    assert.match(skill, /only a status or an error and no findings: that is not a\s+report/);
-    assert.match(skill, /ends with exactly one report saved by that\s+agent/);
-    assert.match(skill, /actual\s+paths[\s\S]*never a path promised/);
-    assert.match(skill, /`TaskUpdate` to `completed` only the task of an agent that has a saved report/);
+  it('keeps the block free of the words that make a role refuse the call: no report, file, save or folder', async () => {
+    const block = text('SKILL.md').match(/```\nTask id: #<id>[\s\S]*?\n```/)[0];
+    assert.doesNotMatch(block, /\breports?\b|\bfiles?\b|\bsav(?:e|es|ed|ing)\b|docs\/research/i);
+    assert.match(block, /the full description of the research results/);
   });
 
-  it('warns that Explore may skip the dump and does not use it as the example agent', () => {
+  it('has the sub-agent deliver the result and the coordinator never call the tool', () => {
     const skill = text('SKILL.md');
-    assert.match(skill, /`Explore` is the agent most\s+likely to skip the call/);
-    assert.match(skill, /launch `general-purpose` for it instead of `Explore`/);
+    assert.match(skill, /Check every agent that finished, one by one/);
+    assert.match(skill, /a line `Saved: <path> \(<bytes>\s+bytes\)`: that agent delivered its result/);
+    assert.match(skill, /the agent skipped its last step\. Do\s+not call `dump_result` yourself/);
+    assert.match(skill, /Continue that agent once with `SendMessage`/);
+    assert.match(skill, /If\s+you already made the call, give me its answer again and do not call it a second\s+time/);
+    assert.match(skill, /suggest running the task again with `general-purpose`/);
+    assert.match(skill, /When no agent can find the tool, the `dump-result` MCP server is not\s+connected/);
+    assert.match(skill, /You, the coordinator, never call `dump_result`/);
+    assert.doesNotMatch(skill, /saved by the\s+coordinator|Prepared by/, 'no path where the coordinator stores a result');
+    assert.match(skill, /only a status or an error and no findings: that is not a\s+result/);
+    assert.match(skill, /ends with exactly one answer line from its\s+own call/);
+    assert.match(skill, /actual\s+paths, as the agents returned them, never a path promised/);
+    assert.match(skill, /`TaskUpdate` to `completed` only the task of an agent that delivered/);
+  });
+
+  it('warns that Explore may skip the call and does not use it as the example agent', () => {
+    const skill = text('SKILL.md');
+    assert.match(skill, /`Explore` often skips it/);
+    assert.match(skill, /launch\s+`general-purpose` for it instead of `Explore`/);
     assert.doesNotMatch(skill, /^\/research @agent-Explore/m);
+  });
+
+  it('calls what an agent produces a result, never a report', () => {
+    for (const [rel, bytes] of files) assert.doesNotMatch(bytes.toString('utf8'), /\breports?\b/i, rel);
   });
 
   it('holds no Cyrillic and names no language', () => {

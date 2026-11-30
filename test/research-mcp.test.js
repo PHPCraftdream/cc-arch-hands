@@ -77,6 +77,8 @@ describe('dump-result MCP server: protocol', () => {
     assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['content', 'filename', 'overwrite', 'title']);
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool.annotations.destructiveHint, false);
+    assert.match(tool.description, /answers with one string, `Saved: <path> \(<bytes> bytes\)`/);
+    assert.doesNotMatch(tool.description, /report/i);
     await server.close();
   });
 

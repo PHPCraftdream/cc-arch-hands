@@ -782,22 +782,23 @@ settings lock. It runs for subagents too; a running session may keep the hooks i
 
 ### Research dumps (`/research`)
 
-`/research @agent-name <instructions>` hands a read-only research task to the named sub-agent and keeps its
-findings as a file. The agent ends by calling `dump_result` once with a title and the full Markdown dump
-(key points, details with `file:line` or URL references, what was not verified, next steps); the main session gives
-you the path and the key points. An agent never sees the skill's text, so the skill makes the main session end the
-`prompt` of every agent the run launches (the named one, helpers, `Explore`, a synthesis agent) with the same
-self-contained block: the full tool name, a `ToolSearch` fallback, "this call is mandatory and the last one before your
-reply, even in a read-only role, and nobody saves the report for you", "call it yourself, once, never write the report
-with `Write`, `Edit` or `Bash`", "answer with the path from `Saved:`, never a guessed one" and "if the tool fails,
-return the report as text and do not claim a file". The main session never calls `dump_result` itself: every report is
-saved by the agent that wrote it. Afterwards the main session checks the agents one by one: a reply with a path is
-that agent's report; findings without a path make it continue the agent once with a message to save, and if that fails
-it prints the findings as text, says which agent did not save and suggests running the task again with
-`general-purpose`; a bare status or error is not a report; a synthesis agent gets the real paths of the earlier
-reports; a task is closed only when its agent saved a report. `Explore` is the agent most likely to skip the call (its
-built-in rules forbid creating a file of any kind), so name `general-purpose` or another agent when the report must be
-saved. The skill is manual only: nothing launches an agent unless you type `/research`.
+`/research @agent-name <instructions>` hands a read-only research task to the named sub-agent and keeps its result as a
+Markdown dump. The agent ends by passing the description of its research results (key points, details with `path:line`
+or URL references, what was not verified, next steps) to `dump_result` once and returns the tool's answer unchanged; the
+main session gives you the path from that answer and the key points. An agent never sees the skill's text, so the skill
+makes the main session end the `prompt` of every agent the run launches (the named one, helpers, `Explore`, a synthesis
+agent) with the same self-contained block: the full tool name, a `ToolSearch` fallback, "this call is mandatory, the last
+one before your reply, and nobody else can make it for you", "call it yourself, once, and never replace it with `Write`,
+`Edit` or `Bash`", "your reply is the task id and the tool's answer exactly as given, never an altered or invented
+string" and "if the tool fails, give the results as text". The block avoids the words report, file and save on purpose:
+an agent whose role forbids writing reports refuses a call described that way. The main session never calls
+`dump_result` itself: each result is delivered by the agent that produced it. Afterwards the main session checks the
+agents one by one: a reply with the `Saved:` line is a delivered result; findings without it make the main session
+continue the agent once (asking for the answer of the call, not for a second call), and if that fails it prints the
+findings as text, names the agent that did not deliver and suggests running the task again with `general-purpose`; a bare
+status or error is not a result; a synthesis agent gets the real paths of the earlier results; a task is closed only when
+its agent delivered. `Explore` often skips the call because of its read-only rules, so name `general-purpose` or another
+agent when the result must be stored. The skill is manual only: nothing launches an agent unless you type `/research`.
 
 The file is written by the `dump-result` MCP server in `scripts/mcp-server.mjs` of the skill's folder (Node built-ins
 only). The folder also holds `.claude-plugin/plugin.json` and `.mcp.json`, so Claude Code loads it from
