@@ -1,0 +1,5 @@
+{
+  "name": "cah-research",
+  "version": "0.1.0",
+  "description": "cah research: the dump-result MCP server that /research uses to store a sub-agent's findings as a Markdown file under docs/research."
+}

@@ -22,7 +22,7 @@ install time.
 The artifacts:
 - **per-model slash-commands** (<!--gen:count:model-commands-->67<!--/gen-->) under `~/.claude/commands/`,
 - **per-model sub-agents** (<!--gen:count:model-commands-->67<!--/gen-->) under `~/.claude/agents/`,
-- **skills** (16) under `~/.claude/skills/`,
+- **skills** (17) under `~/.claude/skills/`,
 - **companion bins** under `~/.claude/cah-bin/` (since 0.4.0).
 
 Optional artifacts are installed only when requested:
@@ -515,7 +515,7 @@ plugin loading. No inference ran, so provider support for a given effort and a
 model-driven babysit wake are untested.
 
 
-### 4. Skills (16)
+### 4. Skills (17)
 
 Reusable capability packs Claude Code loads on demand. Each is invoked as
 `/skill-name` from a chat. Grouped by purpose:
@@ -549,6 +549,12 @@ Reusable capability packs Claude Code loads on demand. Each is invoked as
 | `/ccheckpoint-idle` | Same, plus a local commit of each checkpoint file (only that file; never a push). |
 | `/nobg` | Forbids detached shell jobs: a `PreToolUse` hook on Bash denies a command with a bare `&`, `nohup`, `setsid`, `disown`, `coproc`, `screen -dm`, Windows `start` or `Start-Process`, also inside `$(…)`, `bash -c '…'`, `eval` and a heredoc fed to a shell, and tells the agent to use `run_in_background: true`. Global by default (plus every ccgp profile); `--here` for one project, `--off` to remove, `--status` to inspect. See [below](#no-detached-shell-jobs-nobg). |
 | `/rewake` | Wakes a session whose turn an API error cut off (`Connection lost mid-response`, overloaded, server errors) and asks Claude to continue: waits 60 s, then up to 900 s, at most 6 tries. Global by default (plus every ccgp profile); `--here` for one project, `--off` to remove, `--status` to inspect. See [below](#wake-after-a-dropped-connection-rewake). |
+
+**Research**
+
+| Skill | Purpose |
+|---|---|
+| `/research` | Runs a named sub-agent on a read-only research task and stores its findings as a Markdown file under `docs/research/` of the project, through the `dump-result` MCP server that ships in the skill's folder. Manual only. Usage: `/research @agent-name <instructions>`. See [below](#research-dumps-research). |
 
 **Workspace HUD**
 
@@ -774,6 +780,33 @@ Global by default (`~/.claude/settings.json` plus every ccgp profile); `--local`
 project. Only the sentinel-tagged hook (`cah-hook:v1`, `cah-name: nobg`) is added or removed, under the shared
 settings lock. It runs for subagents too; a running session may keep the hooks it loaded at start.
 
+### Research dumps (`/research`)
+
+`/research @agent-name <instructions>` hands a read-only research task to the named sub-agent and keeps its
+findings as a file. The agent ends by calling `dump_result` once with a title and the full Markdown dump
+(key points, details with `file:line` or URL references, what was not verified, next steps); the main session gives
+you the path and the key points. When the agent cannot call the tool, the main session saves the dump itself, and
+when no session has the tool the dump is printed as text. The skill is manual only: nothing launches an agent unless
+you type `/research`.
+
+The file is written by the `dump-result` MCP server in `scripts/mcp-server.mjs` of the skill's folder (Node built-ins
+only). The folder also holds `.claude-plugin/plugin.json` and `.mcp.json`, so Claude Code loads it from
+`~/.claude/skills/research/` as the plugin `cah-research@skills-dir`, starts the server with the session and offers it as
+the tool `dump_result` (a plugin server's tools are named `mcp__plugin_cah-research_dump-result__dump_result`; the skill
+finds the tool by its short name with `ToolSearch`). No `claude mcp add` and no settings edit is involved, so the
+ordinary skills installer is the whole lifecycle: `cah install --only research` installs it, running it again updates
+it, `cah reinstall --only research` restores every file, and `cah uninstall --only research` removes the skill and the
+server together (a file you added inside the folder stays). A global install repeats it in every ccgp profile, and
+`cah doctor` reports the skill as incomplete when any of its files is missing. A session started before the install
+needs `/reload-plugins` or a restart; an administrator who locks customization to plugins
+(`strictPluginOnlyCustomization`) also blocks the folder.
+
+`dump_result` writes `docs/research/<YYYYMMDD-HHMMSS>-<title slug>.md` under the project root (`CLAUDE_PROJECT_DIR`,
+else the working directory) and answers `Saved: <path> (<bytes> bytes)`. It never replaces an existing file: a second
+dump of the same title and second gets `-2`, `-3`, … (up to 99), an explicit `filename` that exists is an error unless
+`overwrite` is `true`, and a name with a directory, `..`, a leading dot or a Windows device name is refused. The title
+becomes the H1 unless the content starts with one; a dump is limited to 2 MiB.
+
 ### Wake after a dropped connection (`/rewake`)
 
 When the connection drops while a response is already streaming, Claude Code ends the turn with
@@ -808,7 +841,7 @@ may keep the hooks it loaded at start: if `/hooks` does not list them, restart i
 |---|---|---|
 | Slash-commands | <!--gen:count:model-commands-->67<!--/gen--> | `<scope>/.claude/commands/<name>.md` (default install; `--commands` selects them alone) |
 | Sub-agents | <!--gen:count:model-commands-->67<!--/gen--> | `<scope>/.claude/agents/<name>.md` |
-| Skills | 16 | `<scope>/.claude/skills/<name>/` |
+| Skills | 17 | `<scope>/.claude/skills/<name>/` |
 | Codex custom agents | <!--gen:count:codex-agents-->58<!--/gen--> | `<scope>/.codex/agents/<name>.toml` (only with `--codex-agents`) |
 | Codex skills | <!--gen:count:codex-skills-->4<!--/gen--> | `<scope>/.codex/skills/<name>/` (only with `--codex-skills`) |
 | OMP agents and tag rule | Full registry + rule | `~/.omp/agent/agents/<name>.md` and `~/.omp/agent/APPEND_SYSTEM.md` (only with `--omp-agents`; `--omp-profile NAME` selects `~/.omp/profiles/NAME/agent/`) |
@@ -887,7 +920,7 @@ npx cc-arch-hands install --opencode-commands      # optional: nine OpenCode com
 npx cc-arch-hands install --opencode               # optional: all OpenCode artifacts
 
 # --only takes install classes, individual skill names, or any mix.
-npx cc-arch-hands install --only skills                       # all 16 skills
+npx cc-arch-hands install --only skills                       # all 17 skills
 npx cc-arch-hands install --only commands                     # all per-model slash-commands
 npx cc-arch-hands install --only codex-agents                 # all Codex agents into ~/.codex/agents (opt-in)
 npx cc-arch-hands install --only codex-skills                 # Codex skills into ~/.codex/skills (opt-in)
@@ -923,6 +956,7 @@ npx cc-arch-hands install --only ccheckpoint-idle             # auto-pulls check
 npx cc-arch-hands install --only nobg                         # auto-pulls bins
 npx cc-arch-hands install --only clock                        # auto-pulls bins
 npx cc-arch-hands install --only rewake                       # auto-pulls bins
+npx cc-arch-hands install --only research                     # skill + the dump-result MCP server
 
 # Comma-separated combos work as expected.
 npx cc-arch-hands install --only clock,rewake                 # two skills (auto-pulls bins once)
@@ -1053,7 +1087,7 @@ cc-arch-hands/
 ├── bin/cah-nobg.js              # PreToolUse Bash hook bin: deny a command that detaches a job
 ├── lib/
 │   ├── cli.js                   # dispatch, arg parsing (node:util parseArgs), --only resolver
-│   ├── manifest.js              # AllModelCommands (67 definitions), AllCodexAgents (58), AllSkills (16), SkillDeps, SkillSkillDeps
+│   ├── manifest.js              # AllModelCommands (67 definitions), AllCodexAgents (58), AllSkills (17), SkillDeps, SkillSkillDeps
 │   ├── codex-model-specs.js     # generated by `npm run sync:codex`: Codex context windows + accepted efforts
 │   ├── cli-info.js              # `cah version` and `cah models --json`
 │   ├── sentinel.js              # new + legacy markers, ownership classifier
@@ -1092,7 +1126,8 @@ cc-arch-hands/
 ├── templates/
 │   ├── skills/                  # Claude Code skill templates
 │   │   ├── <name>/SKILL.md
-│   │   └── checkpoint-watch/hooks/  # the checkpoint-watch mod (engine.mjs + register.mjs)
+│   │   ├── checkpoint-watch/hooks/  # the checkpoint-watch mod (engine.mjs + register.mjs)
+│   │   └── research/scripts/        # the dump-result MCP server (mcp-server.mjs) beside .mcp.json
 │   ├── shared/                  # harness-neutral fragments pulled in by {{include:<name>}}
 │   ├── codex-skills/            # cli-run, checkpoint, ccheckpoint, resume
 │   ├── omp-commands/ opencode-commands/ opencode-skills/ opencode-runtime/  # OMP and OpenCode workflow texts and runtime
@@ -1107,6 +1142,8 @@ cc-arch-hands/
 │   ├── probe.test.js            # lib/probe.js enable/disable/readLog tests
 │   ├── rewake.test.js           # cah-rewake bin + `cah rewake` settings wiring
 │   ├── nobg.test.js             # cah-nobg detection + `cah nobg` settings wiring
+│   ├── research-mcp.test.js     # the dump-result MCP server driven over stdio
+│   ├── research-install.test.js # the research skill tree and its install/update/reinstall/uninstall life cycle
 │   ├── checkpoint-watch.test.js # checkpoint-watch mod engine (fake $), settings wiring, `cah checkpoint-watch`
 │   └── …                        # one file per feature; `npm test` runs them all
 ├── .github/workflows/ci.yml    # CI: licenses, mod validation, npm test on 3 OS (Node 24)
