@@ -206,7 +206,7 @@ describe('dump_result: never overwrites', () => {
       assert.equal(readFileSync(file.path, 'utf8'), `# Same\n\n${body}\n`);
     }
     assert.deepEqual(names, [`${stamp}-same.md`, `${stamp}-same-2.md`, `${stamp}-same-3.md`]);
-    assert.deepEqual(dumpsIn(project), names);
+    assert.deepEqual(dumpsIn(project), [...names].sort(), 'all three files exist');
     await server.close();
   });
 
