@@ -812,11 +812,15 @@ server together (a file you added inside the folder stays). A global install rep
 needs `/reload-plugins` or a restart; an administrator who locks customization to plugins
 (`strictPluginOnlyCustomization`) also blocks the folder.
 
-`dump_result` writes `docs/research/<YYYYMMDD-HHMMSS>-<title slug>.md` under the project root (`CLAUDE_PROJECT_DIR`,
-else the working directory) and answers `Saved: <path> (<bytes> bytes)`. It never replaces an existing file: a second
-dump of the same title and second gets `-2`, `-3`, … (up to 99), an explicit `filename` that exists is an error unless
-`overwrite` is `true`, and a name with a directory, `..`, a leading dot or a Windows device name is refused. The title
-becomes the H1 unless the content starts with one; a dump is limited to 2 MiB.
+`dump_result` takes an `id`, a `title` and the `content`, writes `docs/research/<YYYYMMDD-HHMMSS>-<id>.md` under the
+project root (`CLAUDE_PROJECT_DIR`, else the working directory) and answers `Saved: <path> (<bytes> bytes)`. The agent
+is only asked for a short identifier in kebab-case (ASCII letters and digits, lowercase words joined by hyphens, for
+example `installer-write-order`) and is told nothing about files or names; the server turns the id into the name, so a
+name holds only `a-z`, `0-9` and `-` (any other character is a separator, an id longer than 60 characters is cut, and an
+id without an ASCII letter or digit becomes `result`). The title may be in any alphabet and never reaches the name; it
+becomes the H1 unless the content starts with one. The server never replaces an existing file: a second dump of the same
+id and second gets `-2`, `-3`, … (up to 99), and nothing an agent passes can choose a directory. A dump is limited to
+2 MiB.
 
 ### Wake after a dropped connection (`/rewake`)
 

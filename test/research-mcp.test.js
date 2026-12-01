@@ -67,18 +67,20 @@ describe('dump-result MCP server: protocol', () => {
     await server.close();
   });
 
-  it('lists exactly one tool, dump_result, and it requires content', async (t) => {
+  it('lists exactly one tool, dump_result, that takes an id, a title and the content', async (t) => {
     const { server } = setup(t);
     const { tools } = (await server.call('tools/list')).result;
     assert.equal(tools.length, 1);
     const [tool] = tools;
     assert.equal(tool.name, TOOL);
-    assert.deepEqual(tool.inputSchema.required, ['content']);
-    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['content', 'filename', 'overwrite', 'title']);
+    assert.deepEqual(tool.inputSchema.required, ['id', 'content']);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['content', 'id', 'title']);
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool.annotations.destructiveHint, false);
     assert.match(tool.description, /answers with one string, `Saved: <path> \(<bytes> bytes\)`/);
-    assert.doesNotMatch(tool.description, /report/i);
+    assert.match(tool.inputSchema.properties.id.description, /ASCII letters and digits in kebab-case/);
+    const shown = JSON.stringify(tool);
+    assert.doesNotMatch(shown, /report|file ?name|overwrite|\bdirector|folder/i, 'the schema says nothing about files');
     await server.close();
   });
 
@@ -127,7 +129,7 @@ describe('dump-result MCP server: protocol', () => {
 describe('dump_result: where and how a dump is written', () => {
   it('writes under docs/research of CLAUDE_PROJECT_DIR and reports a path relative to it', async (t) => {
     const { project, elsewhere, server } = setup(t);
-    const { text, isError } = await server.tool(TOOL, { title: 'First dump', content: 'Body' });
+    const { text, isError } = await server.tool(TOOL, { id: 'first-dump', title: 'First dump', content: 'Body' });
     assert.equal(isError, false);
     const file = saved(project, text);
     assert.match(file.rel, /^docs\/research\/\d{8}-\d{6}-first-dump\.md$/);
@@ -147,8 +149,8 @@ describe('dump_result: where and how a dump is written', () => {
 
   it('creates docs/research when it is missing and keeps what is already there', async (t) => {
     const { project, server } = setup(t);
-    const first = saved(project, (await server.tool(TOOL, { title: 'One', content: 'a' })).text);
-    const second = saved(project, (await server.tool(TOOL, { title: 'Two', content: 'b' })).text);
+    const first = saved(project, (await server.tool(TOOL, { id: 'one', content: 'a' })).text);
+    const second = saved(project, (await server.tool(TOOL, { id: 'two', content: 'b' })).text);
     assert.notEqual(first.rel, second.rel);
     assert.deepEqual(dumpsIn(project), [first.rel, second.rel].map((rel) => rel.split('/').pop()).sort());
     await server.close();
@@ -163,33 +165,51 @@ describe('dump_result: where and how a dump is written', () => {
     await server.close();
   });
 
-  it('keeps letters of any alphabet in the file name', async (t) => {
+  it('builds the name from the id alone, as lowercase ASCII words joined by hyphens', async (t) => {
     const { project, server } = setup(t);
-    const { text } = await server.tool(TOOL, { title: 'R\u00e9sum\u00e9 na\u00efve \u03b1\u03b2\u03b3 / 2', content: 'x' });
-    assert.match(saved(project, text).rel, /-r\u00e9sum\u00e9-na\u00efve-\u03b1\u03b2\u03b3-2\.md$/);
+    const nameOf = async (args) => saved(project, (await server.tool(TOOL, { content: 'x', ...args })).text).rel.split('/').pop();
+    const tail = async (args) => (await nameOf(args)).replace(/^\d{8}-\d{6}-/, '');
+    assert.equal(await tail({ id: 'installer-write-order' }), 'installer-write-order.md');
+    // Every id differs: two dumps of one id in one second would get "-2".
+    assert.equal(await tail({ id: '  Installer Write_Order V2!  ' }), 'installer-write-order-v2.md');
+    assert.equal(await tail({ id: 'café au lait' }), 'caf-au-lait.md', 'a letter outside ASCII is a separator');
+    assert.equal(await tail({ id: 'résumé-αβγ-2' }), 'r-sum-2.md');
+    assert.equal(await tail({ id: 'Version 2' }), 'version-2.md', 'a digit is kept');
+    assert.equal(await tail({ id: 'a/../b\\c:d' }), 'a-b-c-d.md', 'no path survives in a name');
+    assert.equal(await tail({ id: '..', title: 'T' }), 'result.md');
+    for (const name of dumpsIn(project)) assert.match(name, /^[a-z0-9-]+\.md$/, name);
     await server.close();
   });
 
-  it('caps the slug at 60 characters, never ends it in a dash, and falls back to "dump"', async (t) => {
+  it('the title, whatever its letters, never reaches the name', async (t) => {
     const { project, server } = setup(t);
-    const long = saved(project, (await server.tool(TOOL, { title: 'x'.repeat(100), content: 'x' })).text);
+    const { text } = await server.tool(TOOL, { id: 'write-order', title: 'αβγ é', content: 'x' });
+    assert.match(saved(project, text).rel, /^docs\/research\/\d{8}-\d{6}-write-order\.md$/);
+    const none = await server.tool(TOOL, { title: 'Only a title', content: 'x' });
+    assert.match(saved(project, none.text).rel, /-result(?:-\d+)?\.md$/, 'a title is not an id');
+    await server.close();
+  });
+
+  it('caps the id at 60 characters and never ends it in a hyphen; an id with no ASCII letter or digit becomes "result"', async (t) => {
+    const { project, server } = setup(t);
+    const long = saved(project, (await server.tool(TOOL, { id: 'x'.repeat(100), content: 'x' })).text);
     assert.match(long.rel, /^docs\/research\/\d{8}-\d{6}-x{60}\.md$/);
-    const dashes = saved(project, (await server.tool(TOOL, { title: 'a '.repeat(40), content: 'x' })).text);
-    assert.match(dashes.rel, /^docs\/research\/\d{8}-\d{6}-(?:a-){29}a\.md$/);
-    const bare = saved(project, (await server.tool(TOOL, { title: '***', content: 'x' })).text);
-    assert.match(bare.rel, /-dump\.md$/);
-    const none = saved(project, (await server.tool(TOOL, { content: 'x' })).text);
-    assert.match(none.rel, /-dump(?:-\d+)?\.md$/);
+    const hyphens = saved(project, (await server.tool(TOOL, { id: 'a '.repeat(40), content: 'x' })).text);
+    assert.match(hyphens.rel, /^docs\/research\/\d{8}-\d{6}-(?:a-){29}a\.md$/);
+    for (const id of ['***', 'αβγ', '', null, undefined]) {
+      const bare = saved(project, (await server.tool(TOOL, { id, content: 'x' })).text);
+      assert.match(bare.rel, /^docs\/research\/\d{8}-\d{6}-result(?:-\d+)?\.md$/, JSON.stringify(id));
+    }
     await server.close();
   });
 
-  it('cuts the slug between code points, never inside a surrogate pair', async (t) => {
-    const { project, server } = setup(t);
-    const astral = '\u{1d538}'; // a letter outside the BMP: two UTF-16 units
-    const cut = saved(project, (await server.tool(TOOL, { title: `${'x'.repeat(59)}${astral}tail`, content: 'x' })).text);
-    assert.match(cut.rel, new RegExp(`-x{59}${astral}\\.md$`, 'u'));
-    assert.equal(cut.rel.includes('�'), false, 'no replacement character in the name');
-    assert.equal(existsSync(cut.path), true, 'the reported path is the file on disk');
+  it('ignores the arguments of the older tool, so none of them steers the path', async (t) => {
+    const { project, elsewhere, server } = setup(t);
+    const { text } = await server.tool(TOOL, { id: 'kept', content: 'x', filename: '../../escape', overwrite: true });
+    assert.match(saved(project, text).rel, /^docs\/research\/\d{8}-\d{6}-kept\.md$/);
+    assert.equal(dumpsIn(project).length, 1);
+    assert.deepEqual(readdirSync(project), ['docs'], 'nothing is written outside docs/research');
+    assert.equal(existsSync(join(elsewhere, 'escape.md')), false);
     await server.close();
   });
 
@@ -208,12 +228,12 @@ describe('dump_result: where and how a dump is written', () => {
 });
 
 describe('dump_result: never overwrites', () => {
-  it('numbers a dump whose title and second are already taken', async (t) => {
+  it('numbers a dump whose id and second are already taken, and never replaces one', async (t) => {
     const { project, server } = setup(t, { nodeArgs: frozenClock(t) });
     const stamp = frozenStamp();
     const names = [];
     for (const body of ['first', 'second', 'third']) {
-      const file = saved(project, (await server.tool(TOOL, { title: 'Same', content: body })).text);
+      const file = saved(project, (await server.tool(TOOL, { id: 'same', title: 'Same', content: body })).text);
       names.push(file.rel.split('/').pop());
       assert.equal(readFileSync(file.path, 'utf8'), `# Same\n\n${body}\n`);
     }
@@ -222,68 +242,21 @@ describe('dump_result: never overwrites', () => {
     await server.close();
   });
 
-  it('stops after 99 files of one name and says so', async (t) => {
+  it('stops after 99 dumps of one id in one second and says so', async (t) => {
     const { project, server } = setup(t, { nodeArgs: frozenClock(t) });
     for (let n = 1; n <= 99; n++) {
-      const { isError } = await server.tool(TOOL, { title: 'Same', content: String(n) });
+      const { isError } = await server.tool(TOOL, { id: 'same', content: String(n) });
       assert.equal(isError, false, `dump ${n}`);
     }
-    const last = await server.tool(TOOL, { title: 'Same', content: '100' });
+    const last = await server.tool(TOOL, { id: 'same', content: '100' });
     assert.equal(last.isError, true);
-    assert.match(last.text, /^Error: no free file name for \d{8}-\d{6}-same\.md$/);
+    assert.match(last.text, /^Error: no free slot for \d{8}-\d{6}-same$/);
     assert.equal(dumpsIn(project).length, 99);
-    await server.close();
-  });
-
-  it('writes an explicit filename and replaces it only with overwrite=true', async (t) => {
-    const { project, server } = setup(t);
-    const path = join(project, 'docs', 'research', 'Notes 1.v2.md');
-    const first = await server.tool(TOOL, { content: 'one', filename: 'Notes 1.v2' });
-    assert.equal(first.text, 'Saved: docs/research/Notes 1.v2.md (4 bytes)');
-    assert.equal(first.isError, false);
-
-    for (const overwrite of [undefined, false, 'true', 1]) {
-      const again = await server.tool(TOOL, { content: 'two', filename: 'Notes 1.v2', overwrite });
-      assert.equal(again.isError, true, String(overwrite));
-      assert.equal(again.text, 'Error: file already exists: Notes 1.v2.md (pass overwrite=true to replace it)');
-      assert.equal(readFileSync(path, 'utf8'), 'one\n');
-    }
-
-    const replaced = await server.tool(TOOL, { content: 'three', filename: 'Notes 1.v2.md', overwrite: true });
-    assert.equal(replaced.isError, false);
-    assert.equal(readFileSync(path, 'utf8'), 'three\n');
-    assert.deepEqual(dumpsIn(project), ['Notes 1.v2.md']);
-    await server.close();
-  });
-
-  it('strips one .md in any case, trims the name, and treats an empty name as absent', async (t) => {
-    const { project, server } = setup(t);
-    assert.equal((await server.tool(TOOL, { content: 'x', filename: 'Report.MD' })).text, 'Saved: docs/research/Report.md (2 bytes)');
-    assert.equal((await server.tool(TOOL, { content: 'x', filename: '  spaced  ' })).text, 'Saved: docs/research/spaced.md (2 bytes)');
-    assert.equal((await server.tool(TOOL, { content: 'x', filename: 'twice.md.md' })).text, 'Saved: docs/research/twice.md.md (2 bytes)');
-    const auto = await server.tool(TOOL, { content: 'x', filename: '' });
-    assert.match(auto.text, /^Saved: docs\/research\/\d{8}-\d{6}-dump\.md /);
-    assert.equal(dumpsIn(project).length, 4);
     await server.close();
   });
 });
 
 describe('dump_result: refusals leave nothing behind', () => {
-  it('rejects file names that could leave the dump folder or hit a device name', async (t) => {
-    const { project, server } = setup(t);
-    const names = [
-      '../escape', '..', 'a/b', 'a\\b', '/abs', 'C:\\x', 'a:b', 'a*b', '.hidden', '.md', '   ',
-      'trailing.', 'con', 'NUL.txt', 'lpt1', 'Com9.log', 'COM0', 'lpt0.txt', 'com¹', 'LPT².log', 'Com³',
-    ];
-    for (const filename of names) {
-      const { text, isError } = await server.tool(TOOL, { content: 'x', filename });
-      assert.equal(isError, true, JSON.stringify(filename));
-      assert.match(text, /^Error: filename: /, JSON.stringify(filename));
-    }
-    assert.equal(existsSync(join(project, 'docs')), false, 'a refused name creates no folder');
-    await server.close();
-  });
-
   it('rejects arguments of the wrong shape', async (t) => {
     const { project, server } = setup(t);
     const refused = async (args, message) => {
@@ -296,7 +269,7 @@ describe('dump_result: refusals leave nothing behind', () => {
     await refused({ content: ' \n\t' }, 'content: required non-empty string');
     await refused({ content: 5 }, 'content: required non-empty string');
     await refused({ content: 'x', title: 5 }, 'title: must be a string');
-    await refused({ content: 'x', filename: 5 }, 'filename: must be a string');
+    await refused({ content: 'x', id: 5 }, 'id: must be a string');
     await refused([], 'arguments: must be an object');
     await refused('text', 'arguments: must be an object');
 

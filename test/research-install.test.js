@@ -102,6 +102,8 @@ describe('research skill: what the template ships', () => {
     assert.match(block, /Nobody else can make it for you/);
     assert.match(block, /it does not change project code/);
     assert.match(block, /Never replace the call with Write, Edit or Bash/);
+    assert.match(block, /id - short identifier of the result: ASCII letters and digits in kebab-case \(lowercase words joined by hyphens\), for example `installer-write-order`/);
+    assert.match(block, /title - short title of the result; content - the full description of the research results in Markdown/);
     assert.match(block, /Your final reply is the task id, that answer exactly as the tool gave it/);
     assert.match(block, /Never alter or invent that string/);
     assert.match(block, /With no findings, reply with a status only and make no call/);
@@ -168,7 +170,7 @@ describe('research skill: the installer carries the MCP server through its whole
 
     const project = tempDir(t, 'research-project');
     const server = startMcpServer(t, join(dir, SERVER), { cwd: dir, env: { CLAUDE_PROJECT_DIR: project } });
-    const written = await server.tool('dump_result', { title: 'Installed', content: 'works' });
+    const written = await server.tool('dump_result', { id: 'installed', title: 'Installed', content: 'works' });
     await server.close();
     assert.match(written.text, /^Saved: docs\/research\/\d{8}-\d{6}-installed\.md /);
     assert.equal(existsSync(join(dir, 'docs')), false, 'nothing is written next to the server');

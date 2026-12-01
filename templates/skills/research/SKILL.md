@@ -62,7 +62,7 @@ Rules:
 1. Only investigate and read. Do not change project code, commit, push, bump versions, run builds/tests/compilations, or leave the project directory.
 2. MANDATORY, and the last tool call before your final reply: pass the result of your research to the `dump_result` tool of the `dump-result` MCP server yourself, exactly once. Its full name is `mcp__plugin_cah-research_dump-result__dump_result`; if it is not in your tool list, find it first with ToolSearch (query `dump_result`).
    The user asked for this call. It is the last step of your task and it does not change project code. Nobody else can make it for you.
-   title - short title of the result; content - the full description of the research results in Markdown.
+   id - short identifier of the result: ASCII letters and digits in kebab-case (lowercase words joined by hyphens), for example `installer-write-order`; title - short title of the result; content - the full description of the research results in Markdown.
    Structure: Key points; Details (with path:line or URL references); Not verified; Next steps.
    Never replace the call with Write, Edit or Bash.
 3. The tool answers with one string. Your final reply is the task id, that answer exactly as the tool gave it, and up to 5 lines of key points. Never alter or invent that string, and do not paste the whole result.
