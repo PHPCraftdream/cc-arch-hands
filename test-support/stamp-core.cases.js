@@ -46,7 +46,7 @@ export function registerStampCoreCases() {
     const env = { ANTHROPIC_AUTH_TOKEN: 'ccgp',
       ANTHROPIC_BASE_URL: 'http://127.0.0.1:60093/call/test-token',
       CAH_RATE_LIMITS_CACHE: join(dir, 'rates.json') };
-    await proxyModelDisplayName(model, dir, { env, fetchRoute: async () => null });
+    await proxyModelDisplayName(model, dir, { env, fetchRoute: async () => ({ failure: 'status-404', transient: false }) });
     const result = runStamp({ session_id: 'proxy-unavailable', transcript_path: tp, hook_event_name: 'Stop' }, env);
     assert.equal(result.status, 0);
     assert.match(JSON.parse(result.stdout).systemMessage, /Sonnet/);

@@ -54,9 +54,23 @@ function stampLine(result) {
   return JSON.parse(result.stdout).systemMessage;
 }
 
+const slotNames = (cache) => readdirSync(cache).filter((name) => /^proxy-label-\d+\.json$/.test(name));
+
 function labelRecords(cache) {
-  return readdirSync(cache).filter((name) => /^proxy-model-\d+\.json$/.test(name))
-    .map((name) => readFileSync(join(cache, name), 'utf8'));
+  return slotNames(cache).map((name) => readFileSync(join(cache, name), 'utf8'));
+}
+
+const entriesOf = (cache) => labelRecords(cache).flatMap((raw) => JSON.parse(raw).entries);
+
+// Moves every entry `ms` into the past; `labels` moves the last good label too.
+function ageCache(cache, ms, { labels = false } = {}) {
+  for (const name of slotNames(cache)) {
+    const path = join(cache, name);
+    const record = JSON.parse(readFileSync(path, 'utf8'));
+    record.entries = record.entries.map((entry) => ({ ...entry, checkedAt: entry.checkedAt - ms,
+      labelAt: entry.labelAt === null || !labels ? entry.labelAt : entry.labelAt - ms }));
+    writeFileSync(path, JSON.stringify(record) + '\n');
+  }
 }
 
 describe('ccgp metadata mock through companion binaries', () => {
@@ -111,8 +125,12 @@ describe('ccgp metadata mock through companion binaries', () => {
   });
 
   it('falls back for old, unavailable, malformed, oversized, or redirecting proxy responses', async (t) => {
-    for (const mode of ['missing', 'unavailable', 'invalid-json', 'invalid-contract',
-      'mismatch', 'unsafe-label', 'oversized', 'redirect', 'disconnect', 'hang']) {
+    const modes = [['missing', 'definitive', 'status-404'], ['unavailable', 'transient', 'status-503'],
+      ['invalid-json', 'definitive', 'invalid-json'], ['invalid-contract', 'definitive', 'contract'],
+      ['mismatch', 'definitive', 'mismatch'], ['unsafe-label', 'definitive', 'unsafe-label'],
+      ['oversized', 'definitive', 'oversized'], ['redirect', 'definitive', 'status-302'],
+      ['disconnect', 'transient', 'network'], ['hang', 'transient', 'timeout']];
+    for (const [mode, outcome, reason] of modes) {
       await t.test(mode, async (t) => {
         const proxy = await mockCcgp(t);
         proxy.state.mode = mode;
@@ -121,11 +139,12 @@ describe('ccgp metadata mock through companion binaries', () => {
         assert.equal(status.stderr, '');
         assert.match(status.stdout, /^Original Opus · .*10% \(20k\/200k\)/);
         assert.match(stampLine(await f.run('stamp')), /Opus/);
-        assert.equal(proxy.state.requests.length, 1, 'the hook must reuse the negative metadata cache');
+        assert.equal(proxy.state.requests.length, 1, 'the hook must reuse the failed lookup');
         assert.equal(proxy.state.redirectHits, 0);
-        const records = labelRecords(f.cache).map((raw) => JSON.parse(raw));
-        assert.equal(records.length, 1);
-        assert.equal(records[0].label, null);
+        const entries = entriesOf(f.cache);
+        assert.equal(entries.length, 1);
+        assert.deepEqual({ outcome: entries[0].outcome, reason: entries[0].reason, label: entries[0].label },
+          { outcome, reason, label: null });
       });
     }
   });
@@ -138,11 +157,7 @@ describe('ccgp metadata mock through companion binaries', () => {
     proxy.state.mode = 'ok';
     assert.match((await f.run('status')).stdout, /^Original Opus · /);
     assert.equal(proxy.state.requests.length, 1);
-    for (const name of readdirSync(f.cache).filter((name) => /^proxy-model-\d+\.json$/.test(name))) {
-      const path = join(f.cache, name);
-      const record = JSON.parse(readFileSync(path, 'utf8'));
-      writeFileSync(path, JSON.stringify({ ...record, capturedAt: 0 }));
-    }
+    ageCache(f.cache, 120_000, { labels: true });
     assert.match(stampLine(await f.run('stamp')), /mock-codex-opus/);
     assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
     assert.equal(proxy.state.requests.length, 2);
@@ -152,12 +167,69 @@ describe('ccgp metadata mock through companion binaries', () => {
     const proxy = await mockCcgp(t);
     const f = fixture(t, proxy);
     assert.match(stampLine(await f.run('stamp', 'PostToolUse')), /mock-codex-opus/);
-    for (const name of readdirSync(f.cache).filter((name) => /^proxy-model-\d+\.json$/.test(name))) {
-      const path = join(f.cache, name);
-      const record = JSON.parse(readFileSync(path, 'utf8'));
-      writeFileSync(path, JSON.stringify({ ...record, capturedAt: 0 }));
-    }
+    ageCache(f.cache, 120_000, { labels: true });
     assert.equal((await f.run('stamp', 'Stop')).stdout, '');
     assert.equal(proxy.state.requests.length, 1);
+  });
+
+  it('keeps the mapped label in both hooks when ccgp stumbles after it has answered', async (t) => {
+    for (const mode of ['unavailable', 'disconnect', 'hang']) {
+      await t.test(mode, async (t) => {
+        const proxy = await mockCcgp(t);
+        const f = fixture(t, proxy);
+        assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
+        ageCache(f.cache, 120_000);
+        proxy.state.mode = mode;
+        const status = await f.run('status');
+        assert.match(status.stdout, /^mock-codex-opus · .*10% \(20k\/200k\)/);
+        assert.match(stampLine(await f.run('stamp')), / · mock-codex-opus · /);
+        assert.equal(proxy.state.requests.length, 2, 'one failed lookup, shared by the stamp');
+        const [entry] = entriesOf(f.cache);
+        assert.deepEqual({ outcome: entry.outcome, label: entry.label }, { outcome: 'transient', label: 'mock-codex-opus' });
+      });
+    }
+  });
+
+  it('drops the label when ccgp itself says the route is gone', async (t) => {
+    const proxy = await mockCcgp(t);
+    const f = fixture(t, proxy);
+    assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
+    ageCache(f.cache, 120_000);
+    proxy.state.mode = 'missing';
+    assert.match((await f.run('status')).stdout, /^Original Opus · /);
+    const stamp = stampLine(await f.run('stamp'));
+    assert.match(stamp, /Opus/);
+    assert.doesNotMatch(stamp, /mock-codex/);
+    assert.equal(proxy.state.requests.length, 2, 'the stamp reuses the refusal');
+  });
+
+  it('switching models while ccgp is down shows each known mapping and the native name of a new model', async (t) => {
+    const proxy = await mockCcgp(t);
+    const f = fixture(t, proxy);
+    assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
+    f.setModel('claude-sonnet-5-5');
+    assert.match((await f.run('status')).stdout, /^mock-codex-sonnet · /);
+    ageCache(f.cache, 120_000);
+    proxy.state.mode = 'unavailable';
+    f.setModel('claude-opus-5-5');
+    assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
+    f.setModel('claude-sonnet-5-5');
+    assert.match((await f.run('status')).stdout, /^mock-codex-sonnet · /);
+    f.setModel('claude-fable-5-2');
+    assert.match((await f.run('status')).stdout, /^Original Opus · /, 'no history: the native label');
+    assert.equal(proxy.state.requests.length, 5);
+  });
+
+  it('shows the mapping again within seconds once ccgp answers', async (t) => {
+    const proxy = await mockCcgp(t);
+    proxy.state.mode = 'unavailable';
+    const f = fixture(t, proxy);
+    assert.match((await f.run('status')).stdout, /^Original Opus · /);
+    proxy.state.mode = 'ok';
+    assert.match((await f.run('status')).stdout, /^Original Opus · /, 'not asked again inside 5 seconds');
+    assert.equal(proxy.state.requests.length, 1);
+    ageCache(f.cache, 6000);
+    assert.match((await f.run('status')).stdout, /^mock-codex-opus · /);
+    assert.equal(proxy.state.requests.length, 2);
   });
 });

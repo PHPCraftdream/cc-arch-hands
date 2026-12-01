@@ -139,7 +139,7 @@ is never exposed before its complete mirrored dependency chain is present.
 | `lib/fs-atomic.js` | Atomic publication, quarantine, and conditional removal |
 | `lib/transcript-stats.js` | Shared transcript walker + status-line formatter for all hook bins; re-exports cache helpers |
 | `lib/rate-limits-cache.js` | Session-scoped quota/context-window sidecars, freshness, migration and bounded cleanup |
-| `lib/proxy-model.js` | Optional local ccgp backend-label metadata with bounded fail-silent caching |
+| `lib/proxy-model.js` | Optional local ccgp backend-label metadata: 1 s lookups, answers cached 60 s in `proxy-label-<n>.json` (up to 8 entries per file), the last good label kept up to 24 h through failures that may pass (retry after 5 s), the proxy's own refusal drops it, fail-silent |
 | `lib/marker-capacity-ops.js` | Durable marker-capacity transitions, exact victim CAS, and surfaced mismatch recovery |
 | `lib/marker-capacity-stage.js` | Deterministic bounded staging and recovery for marker capacity transactions |
 | `lib/marker-capacity-recovery.js` | Generation-aware transaction retirement, publication recovery, and victim restoration |

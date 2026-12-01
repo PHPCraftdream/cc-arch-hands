@@ -979,6 +979,7 @@ describe('daily stale temp sweep', () => {
       recovery('context-measured', `${hash}.json.cah-owned-remove`),
       recovery('rate-context', `${hash}.json.cah-owned-publish`),
       recovery('', 'rate-limits.json.cah-owned-publish.quarantine-4eed014c-8697-493b-ba44-4f865d64e37b'),
+      recovery('', 'proxy-label-12.json.cah-owned-remove'),
     ];
     const kept = [
       recovery('context-measured', `${'b'.repeat(64)}.json.cah-owned-remove`, { old: false }),
