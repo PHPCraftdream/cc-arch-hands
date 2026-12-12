@@ -52,8 +52,9 @@ describe('writeCodexAgents', { concurrency: false }, () => {
       ['xs1', 'gpt-6.1-sol', 'Sol 6.1 - Extra High'],
       ['xs2', 'gpt-6-sol', 'Sol 6 - Extra High'],
       ['xs3', 'gpt-5.6-sol', 'Sol 5.6 - Extra High'],
-      ['xa', 'gpt-6.2-astra', 'Astra 6.2 - Extra High'],
-      ['xa1', 'gpt-6-astra', 'Astra 6 - Extra High'],
+      ['xa', 'gpt-6.3-astra', 'Astra 6.3 - Extra High'],
+      ['xa1', 'gpt-6.2-astra', 'Astra 6.2 - Extra High'],
+      ['xa2', 'gpt-6-astra', 'Astra 6 - Extra High'],
     ]) {
       const data = readFileSync(join(agentsDir, `${name}.toml`), 'utf8');
       assert.ok(data.includes(`model = "${model}"`));
@@ -114,19 +115,26 @@ describe('writeCodexAgents', { concurrency: false }, () => {
       false,
       'Luna 5.6 does not accept ultra: ul1 must stay absent after install',
     );
-    for (const [name, model] of [['us1', 'gpt-6.1-sol'], ['ua', 'gpt-6.2-astra'], ['ua1', 'gpt-6-astra']]) {
+    for (const [name, model] of [['us1', 'gpt-6.1-sol'], ['ua', 'gpt-6.3-astra'], ['ua1', 'gpt-6.2-astra'], ['ua2', 'gpt-6-astra']]) {
       const body = readFileSync(join(agentsDir, `${name}.toml`), 'utf8');
       assert.ok(body.includes(`model = "${model}"`), `${name} model`);
       assert.ok(body.includes('model_reasoning_effort = "ultra"'), `${name} effort`);
     }
     assert.deepEqual(
+      AllCodexAgents.filter((agent) => agent.model === 'gpt-6.3-astra').map((agent) => agent.name),
+      ['la', 'ma', 'ha', 'xa', 'xxa', 'ua', 'pa'],
+    );
+    assert.deepEqual(
       AllCodexAgents.filter((agent) => agent.model === 'gpt-6.2-astra').map((agent) => agent.name),
-      ['la', 'ma', 'ha', 'xa', 'xxa', 'ua'],
+      ['la1', 'ma1', 'ha1', 'xa1', 'xxa1', 'ua1'],
     );
     assert.deepEqual(
       AllCodexAgents.filter((agent) => agent.model === 'gpt-6-astra').map((agent) => agent.name),
-      ['la1', 'ma1', 'ha1', 'xa1', 'xxa1', 'ua1'],
+      ['la2', 'ma2', 'ha2', 'xa2', 'xxa2', 'ua2'],
     );
+    const persistent = readFileSync(join(agentsDir, 'pa.toml'), 'utf8');
+    assert.ok(persistent.includes('model = "gpt-6.3-astra"'), 'pa model');
+    assert.ok(persistent.includes('model_reasoning_effort = "persistent"'), 'pa effort');
   });
 });
 

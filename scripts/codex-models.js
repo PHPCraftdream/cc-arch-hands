@@ -60,6 +60,7 @@ export const ContextWindowOverrides = Object.freeze({
   'gpt-6.2-sol': 922000,
   'gpt-6.1-sol': 922000,
   'gpt-6.1-terra': 922000,
+  'gpt-6.3-astra': 922000,
   'gpt-6.2-astra': 922000,
   'gpt-6-luna': 922000,
 });

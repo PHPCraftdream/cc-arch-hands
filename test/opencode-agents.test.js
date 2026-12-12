@@ -26,10 +26,11 @@ describe('OpenCode agent installer', () => {
       assert.match(content, /^mode: subagent$/m);
       assert.ok(content.includes(SentinelOpencodeAgent), `sentinel in ${agent.name}`);
     }
-    for (const name of ['us', 'us1', 'us2', 'us3', 'ut', 'ut1', 'ua', 'ua1']) {
+    for (const name of ['us', 'us1', 'us2', 'us3', 'ut', 'ut1', 'ua', 'ua1', 'ua2']) {
       assert.match(readFileSync(join(dir, `${name}.md`), 'utf8'), /^  reasoningEffort: ultra$/m);
     }
-    assert.match(readFileSync(join(dir, 'xxa.md'), 'utf8'), /openai\/gpt-6\.2-astra/);
+    assert.match(readFileSync(join(dir, 'xxa.md'), 'utf8'), /openai\/gpt-6\.3-astra/);
+    assert.match(readFileSync(join(dir, 'pa.md'), 'utf8'), /^  reasoningEffort: persistent$/m);
   });
 
   it('works without OpenCode installed, without a provider or model', (t) => {

@@ -60,20 +60,20 @@ describe('gen-docs --check', () => {
   it('keeps the current narrative counts tied to the fixed registry oracle', () => {
     assert.equal(AllModelCommands.length, 67);
     assert.equal(AllModelCommands.length * 2, 134);
-    assert.equal(AllCodexAgents.length, 58);
+    assert.equal(AllCodexAgents.length, 65);
     assert.deepEqual(AllCodexSkills, ['cli-run', 'checkpoint', 'ccheckpoint', 'resume']);
 
     assert.match(README, /<!--gen:count:model-commands-->67<!--\/gen-->/);
     assert.match(README, /<!--gen:count:model-bodies-->134<!--\/gen--> command\+agent bodies/);
-    assert.match(README, /<!--gen:count:codex-agents-->58<!--\/gen-->/);
+    assert.match(README, /<!--gen:count:codex-agents-->65<!--\/gen-->/);
     assert.match(README, /<!--gen:count:codex-skills-->4<!--\/gen-->/);
     assert.match(
       README,
-      /AllCodexAgents \(58\)/,
+      /AllCodexAgents \(65\)/,
       'README layout annotation must use the manifest Codex-agent count',
     );
     assert.match(CLAUDE, /67 current Claude model definitions[\s\S]*134 installed bodies total/);
-    assert.match(CLAUDE, /current `AllCodexAgents` registry contains 58 optional Codex agents/);
+    assert.match(CLAUDE, /current `AllCodexAgents` registry contains 65 optional Codex agents/);
 
     for (const stale of [
       'three companion',
@@ -162,9 +162,13 @@ describe('gen-docs --check', () => {
     );
   });
 
-  it('defines exactly six collision-free agents for each of the two Astra releases', () => {
-    assert.equal(AllCodexAgents.length, 58);
-    for (const [model, suffix, label] of [['gpt-6.2-astra', '', 'Astra 6.2'], ['gpt-6-astra', '1', 'Astra 6']]) {
+  it('defines collision-free Astra agents: six per release, plus persistent on Astra 6.3', () => {
+    assert.equal(AllCodexAgents.length, 65);
+    for (const [model, suffix, label, extra] of [
+      ['gpt-6.3-astra', '', 'Astra 6.3', [{ name: 'pa', model: 'gpt-6.3-astra', effort: 'persistent', display: 'Astra 6.3 - persistent' }]],
+      ['gpt-6.2-astra', '1', 'Astra 6.2', []],
+      ['gpt-6-astra', '2', 'Astra 6', []],
+    ]) {
       assert.deepEqual(
         AllCodexAgents.filter((agent) => agent.model === model).map(identity),
         [
@@ -174,6 +178,7 @@ describe('gen-docs --check', () => {
           { name: `xa${suffix}`, model, effort: 'xhigh', display: `${label} - Extra High` },
           { name: `xxa${suffix}`, model, effort: 'max', display: `${label} - max` },
           { name: `ua${suffix}`, model, effort: 'ultra', display: `${label} - ultra` },
+          ...extra,
         ],
       );
     }
@@ -194,6 +199,7 @@ describe('gen-docs --check', () => {
       ['gpt-6.1-terra', 6],
       ['gpt-5.6-terra', 6],
       ['gpt-5.6-luna', 5],
+      ['gpt-6.3-astra', 7],
       ['gpt-6.2-astra', 6],
       ['gpt-6-astra', 6],
     ]);
@@ -207,8 +213,8 @@ describe('gen-docs --check', () => {
       ['gpt-5.6-sol', ['ls3', 'ms3', 'hs3', 'xs3', 'xxs3', 'us3'], true],
       ['gpt-6-luna', ['ll', 'ml', 'hl', 'xl', 'xxl'], false],
       ['gpt-5.6-luna', ['ll1', 'ml1', 'hl1', 'xl1', 'xxl1'], false],
-      ['gpt-6.2-astra', ['la', 'ma', 'ha', 'xa', 'xxa', 'ua'], true],
-      ['gpt-6-astra', ['la1', 'ma1', 'ha1', 'xa1', 'xxa1', 'ua1'], true],
+      ['gpt-6.2-astra', ['la1', 'ma1', 'ha1', 'xa1', 'xxa1', 'ua1'], true],
+      ['gpt-6-astra', ['la2', 'ma2', 'ha2', 'xa2', 'xxa2', 'ua2'], true],
       ['gpt-6.1-terra', ['lt', 'mt', 'ht', 'xt', 'xxt', 'ut'], true],
       ['gpt-5.6-terra', ['lt1', 'mt1', 'ht1', 'xt1', 'xxt1', 'ut1'], true],
     ]) {
@@ -217,6 +223,10 @@ describe('gen-docs --check', () => {
       assert.deepEqual(agents.map((agent) => agent.effort),
         ['low', 'medium', 'high', 'xhigh', 'max', ...(ultra ? ['ultra'] : [])]);
     }
+    assert.deepEqual(
+      AllCodexAgents.filter((agent) => agent.model === 'gpt-6.3-astra').map((agent) => [agent.name, agent.effort]),
+      [['la', 'low'], ['ma', 'medium'], ['ha', 'high'], ['xa', 'xhigh'], ['xxa', 'max'], ['ua', 'ultra'], ['pa', 'persistent']],
+    );
     assert.match(README, /\| Sol 6\.2 \| `ls` low[^\n]*`us` ultra \|/);
     assert.match(README, /\| Sol 6\.1 \| `ls1` low[^\n]*`us1` ultra \|/);
     assert.match(README, /\| Sol 6 \| `ls2` low[^\n]*`us2` ultra \|/);
@@ -225,7 +235,7 @@ describe('gen-docs --check', () => {
 
   it('uses official xhigh for every Extra High Codex tier and excludes obsolete GPT models', () => {
     assert.deepEqual(
-      AllCodexAgents.filter((agent) => ['xt', 'xl', 'xs', 'xl1', 'xs1', 'xs2', 'xs3', 'xa', 'xa1'].includes(agent.name)).map(identity),
+      AllCodexAgents.filter((agent) => ['xt', 'xl', 'xs', 'xl1', 'xs1', 'xs2', 'xs3', 'xa', 'xa1', 'xa2'].includes(agent.name)).map(identity),
       [
         { name: 'xs', model: 'gpt-6.2-sol', effort: 'xhigh', display: 'Sol 6.2 - Extra High' },
         { name: 'xs1', model: 'gpt-6.1-sol', effort: 'xhigh', display: 'Sol 6.1 - Extra High' },
@@ -234,13 +244,14 @@ describe('gen-docs --check', () => {
         { name: 'xl', model: 'gpt-6-luna', effort: 'xhigh', display: 'Luna - Extra High' },
         { name: 'xt', model: 'gpt-6.1-terra', effort: 'xhigh', display: 'Terra 6.1 - Extra High' },
         { name: 'xl1', model: 'gpt-5.6-luna', effort: 'xhigh', display: 'Luna 5.6 - Extra High' },
-        { name: 'xa', model: 'gpt-6.2-astra', effort: 'xhigh', display: 'Astra 6.2 - Extra High' },
-        { name: 'xa1', model: 'gpt-6-astra', effort: 'xhigh', display: 'Astra 6 - Extra High' },
+        { name: 'xa', model: 'gpt-6.3-astra', effort: 'xhigh', display: 'Astra 6.3 - Extra High' },
+        { name: 'xa1', model: 'gpt-6.2-astra', effort: 'xhigh', display: 'Astra 6.2 - Extra High' },
+        { name: 'xa2', model: 'gpt-6-astra', effort: 'xhigh', display: 'Astra 6 - Extra High' },
       ],
     );
     assert.deepEqual(
-      AllCodexAgents.filter((agent) => agent.model === 'gpt-6.2-astra').map((agent) => agent.name),
-      ['la', 'ma', 'ha', 'xa', 'xxa', 'ua'],
+      AllCodexAgents.filter((agent) => agent.model === 'gpt-6.3-astra').map((agent) => agent.name),
+      ['la', 'ma', 'ha', 'xa', 'xxa', 'ua', 'pa'],
     );
     assert.ok(AllCodexAgents.every((agent) => !['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'].includes(agent.model)));
   });
@@ -252,7 +263,7 @@ describe('gen-docs --check', () => {
 
     assert.match(
       README,
-      /Astra 6\.2 \(`a`, model ID `gpt-6\.2-astra`\) uses six \(`l\/m\/h\/x\/xx\/u`\)[\s\S]*`gpt-6-astra`/,
+      /Astra 6\.3 \(`a`, model ID `gpt-6\.3-astra`\) uses seven: `l\/m\/h\/x\/xx\/u` plus `p`[\s\S]*`gpt-6\.2-astra`[\s\S]*`gpt-6-astra`/,
       'README prose must list only the supported Astra effort levels and exact model ids',
     );
     assert.match(currentRelease, /`gpt-6-astra` with `low`, `medium`, `high`, `xhigh`, and `max`/);
@@ -260,8 +271,8 @@ describe('gen-docs --check', () => {
 
     assert.match(
       README,
-      /\| Astra 6\.2 \| `la` low[^\n]*`ma` medium[^\n]*`ha` high[^\n]*`xa` xhigh[^\n]*`xxa` max[^\n]*`ua` ultra \|/,
-      'generated Codex table must keep the six supported Astra aliases aligned',
+      /\| Astra 6\.3 \| `la` low[^\n]*`ma` medium[^\n]*`ha` high[^\n]*`xa` xhigh[^\n]*`xxa` max[^\n]*`ua` ultra[^\n]*`pa` persistent \|/,
+      'generated Codex table must keep the supported Astra 6.3 aliases aligned',
     );
   });
 });

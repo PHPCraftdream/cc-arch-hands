@@ -572,7 +572,7 @@ describe('run install/uninstall --codex-agents', () => {
     inHome((home) => {
       assert.equal(run(['install', '--codex-agents']), 0);
       assert.ok(existsSync(join(home, '.codex', 'agents', 'ha.toml')));
-      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ha.toml'), 'utf8').includes('model = "gpt-6.2-astra"'));
+      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ha.toml'), 'utf8').includes('model = "gpt-6.3-astra"'));
       assert.ok(readFileSync(join(home, '.codex', 'agents', 'xxt.toml'), 'utf8').includes('model = "gpt-6.1-terra"'));
       assert.ok(readFileSync(join(home, '.codex', 'agents', 'xxt.toml'), 'utf8').includes('model_reasoning_effort = "max"'));
       assert.ok(readFileSync(join(home, '.codex', 'agents', 'll.toml'), 'utf8').includes('model = "gpt-6-luna"'));
@@ -587,8 +587,10 @@ describe('run install/uninstall --codex-agents', () => {
             .includes(`model = "${model}"`));
         }
       }
-      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ua.toml'), 'utf8').includes('model = "gpt-6.2-astra"'));
-      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ua1.toml'), 'utf8').includes('model = "gpt-6-astra"'));
+      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ua.toml'), 'utf8').includes('model = "gpt-6.3-astra"'));
+      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ua1.toml'), 'utf8').includes('model = "gpt-6.2-astra"'));
+      assert.ok(readFileSync(join(home, '.codex', 'agents', 'ua2.toml'), 'utf8').includes('model = "gpt-6-astra"'));
+      assert.ok(readFileSync(join(home, '.codex', 'agents', 'pa.toml'), 'utf8').includes('model_reasoning_effort = "persistent"'));
       assert.ok(!existsSync(join(home, '.codex', 'agents', 'ul1.toml')));
       assert.ok(readFileSync(join(home, '.codex', 'agents', 'us.toml'), 'utf8').includes('model_reasoning_effort = "ultra"'));
       assert.ok(readFileSync(join(home, '.codex', 'agents', 'us3.toml'), 'utf8').includes('model_reasoning_effort = "ultra"'));
@@ -614,7 +616,7 @@ describe('run install/uninstall --codex-agents', () => {
 
       assert.equal(run(['uninstall', '--codex-agents']), 0);
       assert.ok(!existsSync(join(home, '.codex', 'agents', 'ha.toml')));
-      for (const alias of ['ls', 'us', 'ls1', 'ls2', 'ls3', 'us3', 'la1']) {
+      for (const alias of ['ls', 'us', 'ls1', 'ls2', 'ls3', 'us3', 'la1', 'ua2', 'pa']) {
         assert.ok(!existsSync(join(home, '.codex', 'agents', `${alias}.toml`)));
       }
     });
