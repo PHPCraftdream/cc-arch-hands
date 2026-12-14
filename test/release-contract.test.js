@@ -144,9 +144,9 @@ describe('release and generated-doc contracts', () => {
 
   it('ccheckpoint publishes only ordinary Git commands', () => {
     assert.deepEqual(CHECKPOINT_COMMANDS, [
-      `git -C "<folder>" status --porcelain -- ':(top)docs/checkpoints/NAME.md'`,
-      `git -C "<folder>" add -- ':(top)docs/checkpoints/NAME.md'`,
-      `git -C "<folder>" commit --only -m 'checkpoint: NAME' -- ':(top)docs/checkpoints/NAME.md'`,
+      'git -C "<folder>" status --porcelain -- docs/checkpoints/NAME.md',
+      'git -C "<folder>" add -- docs/checkpoints/NAME.md',
+      `git -C "<folder>" commit --only -m 'checkpoint: NAME' -- docs/checkpoints/NAME.md`,
       'git -C "<folder>" rev-parse --short HEAD',
     ]);
     assert.match(CHECKPOINT_SKILL, /\^\[a-z0-9\]\+\(\?:-\[a-z0-9\]\+\)\*\\\.md\$/,
