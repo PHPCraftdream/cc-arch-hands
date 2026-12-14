@@ -37,7 +37,7 @@ function run(name, rootArg) {
     throw new Error('checkpoint name must be a safe slug or timestamp .md basename');
   }
   // The launch folder holds the checkpoint; it is given by the caller, never the shell's current directory.
-  const launch = realpathSync(resolve(rootArg ?? process.cwd()));
+  const launch = realpathSync.native(resolve(rootArg ?? process.cwd()));
   let lines;
   try {
     lines = git(['rev-parse', '--path-format=absolute', '--show-toplevel'], launch).split(/\r?\n/);
@@ -47,10 +47,10 @@ function run(name, rootArg) {
   // Git older than 2.31 echoes the unknown --path-format option instead of failing.
   if (lines.length !== 1 || top.startsWith('--')) throw new Error('Git 2.31 or newer is required');
   // Git runs from the top of the repository that holds the launch folder.
-  const root = realpathSync(top);
+  const root = realpathSync.native(top);
 
   const directory = join(launch, 'docs', 'checkpoints');
-  const actualDirectory = realpathSync(directory);
+  const actualDirectory = realpathSync.native(directory);
   const expectedDirectory = resolve(directory);
   const sameDirectory = process.platform === 'win32'
     ? actualDirectory.toLowerCase() === expectedDirectory.toLowerCase()
@@ -58,7 +58,7 @@ function run(name, rootArg) {
   if (!sameDirectory) throw new Error('checkpoint directory is redirected');
   const path = join(directory, name);
   if (!lstatSync(path).isFile()) throw new Error('checkpoint is not a regular file');
-  const actualPath = realpathSync(path);
+  const actualPath = realpathSync.native(path);
   const relativePath = relative(root, actualPath);
   if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
     throw new Error('checkpoint escapes the repository');

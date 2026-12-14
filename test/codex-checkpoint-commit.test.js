@@ -38,7 +38,7 @@ describe('Codex ccheckpoint commit helper', () => {
     git(dir, 'add', '--', 'unrelated.txt');
     writeFileSync(join(dir, 'docs', 'checkpoints', 'session.md'), '# Checkpoint\n');
     const result = commit(dir, 'session.md');
-    assert.equal(result.exit, 0, result.stderr);
+    assert.equal(result.exit, 0, JSON.stringify(result.data));
     assert.equal(result.data.status, 'committed');
     assert.deepEqual(git(dir, 'show', '--pretty=format:', '--name-only', 'HEAD').split(/\r?\n/).filter(Boolean),
       ['docs/checkpoints/session.md']);
@@ -80,7 +80,7 @@ describe('Codex ccheckpoint commit helper', () => {
     writeFileSync(join(linked, 'docs', 'checkpoints', 'linked.md'), '# linked\n');
     const mainHead = git(dir, 'rev-parse', 'HEAD');
     const result = commit(linked, 'linked.md');
-    assert.equal(result.exit, 0, result.stderr);
+    assert.equal(result.exit, 0, JSON.stringify(result.data));
     assert.equal(result.data.status, 'committed');
     assert.equal(git(linked, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: linked');
     assert.equal(git(dir, 'rev-parse', 'HEAD'), mainHead, 'the main folder branch is untouched');
@@ -99,7 +99,7 @@ describe('Codex ccheckpoint commit helper', () => {
     writeFileSync(join(outer, 'docs', 'checkpoints', 'outer.md'), '# outer\n');
     const nestedHead = git(nested, 'rev-parse', 'HEAD');
     const result = commit(nested, 'outer.md', process.env, outer);
-    assert.equal(result.exit, 0, result.stderr);
+    assert.equal(result.exit, 0, JSON.stringify(result.data));
     assert.equal(result.data.status, 'committed');
     assert.equal(git(outer, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: outer');
     assert.equal(git(outer, 'show', '--name-only', '--format=', 'HEAD'), 'docs/checkpoints/outer.md');
@@ -114,7 +114,7 @@ describe('Codex ccheckpoint commit helper', () => {
     mkdirSync(join(sub, 'docs', 'checkpoints'), { recursive: true });
     writeFileSync(join(sub, 'docs', 'checkpoints', 'feature.md'), '# feature\n');
     const result = commit(dir, 'feature.md', process.env, sub);
-    assert.equal(result.exit, 0, result.stderr);
+    assert.equal(result.exit, 0, JSON.stringify(result.data));
     assert.equal(result.data.status, 'committed');
     assert.equal(git(dir, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: feature');
     assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'sub/docs/checkpoints/feature.md');
