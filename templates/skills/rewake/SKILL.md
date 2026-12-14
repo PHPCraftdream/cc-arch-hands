@@ -46,7 +46,7 @@ report its output verbatim:
 | `--status`          | `cah rewake status`                      |
 | `--status --here`   | `cah rewake status --cwd "<cwd>"`        |
 
-`<cwd>` is the caller's working directory. If `cah` is not on `PATH`, run the
+`<cwd>` is the launch folder: the working directory the harness reports for the session, never a shell's current directory after a `cd`. If `cah` is not on `PATH`, run the
 same arguments through `npx -y cc-arch-hands rewake …`. If the command says the
 bin is missing, run `cah install --only bins` (or `npx -y cc-arch-hands install
 --only bins`) once and repeat the command.

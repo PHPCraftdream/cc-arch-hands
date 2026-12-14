@@ -77,7 +77,7 @@ Install (or remove, or inspect) three Claude Code settings entries:
 ### Scope resolution
 
 - Default (no flags): operate on `~/.claude/settings.json` (global).
-- `--here`: operate on `<cwd>/.claude/settings.json` (project-local).
+- `--here`: operate on `<cwd>/.claude/settings.json` (project-local). `<cwd>` is the launch folder: the working directory the harness reports for the session, never a shell's current directory after a `cd`.
 - `--off` and `--status`: check **both** scopes (global and local) and report each.
 
 ### Resolving the bin path

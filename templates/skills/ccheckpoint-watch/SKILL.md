@@ -33,7 +33,7 @@ Run exactly one Bash call and report its output verbatim:
 | `--off`      | `cah checkpoint-watch off --cwd "<cwd>"`             |
 | `--status`   | `cah checkpoint-watch status --cwd "<cwd>"`          |
 
-`<cwd>` is the caller's working directory. If `cah` is not on `PATH`, run the
+`<cwd>` is the launch folder: the working directory the harness reports for the session, never a shell's current directory after a `cd`. If `cah` is not on `PATH`, run the
 same arguments through `npx -y cc-arch-hands checkpoint-watch …`. If the
 output says the mod is missing, run `cah install --only checkpoint-watch`, then
 `/reload-plugins`.

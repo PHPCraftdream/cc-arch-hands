@@ -41,7 +41,7 @@ arguments:
 | `--global --off`    | `cah checkpoint-idle off --global`                                     |
 | `--status`          | `cah checkpoint-idle status --cwd "<cwd>"`                             |
 
-`<cwd>` is the caller's working directory; `--global` never takes `--cwd`. If
+`<cwd>` is the launch folder: the working directory the harness reports for the session, never a shell's current directory after a `cd`; `--global` never takes `--cwd`. If
 `cah` is not on `PATH`, run the same arguments through
 `npx -y cc-arch-hands checkpoint-idle …`. If the output says the mod is missing,
 run `cah install --only checkpoint-watch`, then `/reload-plugins`.
