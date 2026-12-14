@@ -395,7 +395,7 @@ commands and are not included in the default install:
 
 | Command | Behavior |
 |---|---|
-| `/checkpoint [name]` | Save session context and the actual OMP `todo` plan under the caller repository's `docs/checkpoints/` |
+| `/checkpoint [name]` | Save session context and the actual OMP `todo` plan under `docs/checkpoints/` of the folder OMP was started in |
 | `/ccheckpoint [name]` | Save a checkpoint and commit only that file through the shared Node helper, preserving unrelated staged changes |
 | `/checkpoint-resume [name\|--list]` | Restore/list saved checkpoint context; does not replace OMP's built-in `/resume` session switcher |
 | `/checkpoint-prune [--dry] [selection]` | Preview or delete selected project checkpoints; batch deletion requires confirmation |
@@ -539,9 +539,9 @@ Reusable capability packs Claude Code loads on demand. Each is invoked as
 
 | Skill | Purpose |
 |---|---|
-| `/checkpoint` | Persist current session state (active `/goal`, TaskList with `blockedBy`, recent decisions, open questions, repo state of the main folder and of every linked worktree) to a markdown file under `docs/checkpoints/` of the repository's main folder (also when the session runs in a linked worktree). Usage: `/checkpoint` (auto-timestamped) or `/checkpoint <name>` (named, re-runs overwrite). |
+| `/checkpoint` | Persist current session state (active `/goal`, TaskList with `blockedBy`, recent decisions, open questions, repo state of the launch folder and of every other worktree) to a markdown file under `docs/checkpoints/` of the folder the harness was started in (never the shell's current directory or the folder the work happens in). Usage: `/checkpoint` (auto-timestamped) or `/checkpoint <name>` (named, re-runs overwrite). |
 | `/ccheckpoint` | Same as `/checkpoint`, plus a local `git commit` of the checkpoint file it writes (skipped wherever `/checkpoint` refuses; never a push). Usage: same as `/checkpoint`. |
-| `/resume` | Reload a checkpoint (main folder only, like `/checkpoint`), rebuild the TaskList via TaskCreate, restate the goal as a copy-paste line, surface open questions. Usage: `/resume` (most recent), `/resume <name>` (exact or prefix), `/resume --list` (browse without restoring). |
+| `/resume` | Reload a checkpoint (launch folder only, like `/checkpoint`), rebuild the TaskList via TaskCreate, restate the goal as a copy-paste line, surface open questions. Usage: `/resume` (most recent), `/resume <name>` (exact or prefix), `/resume --list` (browse without restoring). |
 | `/checkpoint-prune` | Delete checkpoints. Arg auto-detected: `<name>` (one file), `14d`/`48h` (older than), bare number (keep last N), no arg (all). Confirms before batch deletes; `--dry` reports only. Usage: `/checkpoint-prune`, `/checkpoint-prune 14d`, `/checkpoint-prune 10`, `/checkpoint-prune <name>`. |
 | `/triage` | TaskList hygiene — flag stale `in_progress`, orphan blockers, dead-end chains, trivial sibling clusters, completed clutter, duplicate subjects. Advisory by default; asks before mutating. Usage: `/triage` or `/triage --dry`. |
 | `/checkpoint-watch` | Turns on, for this project only, the automatic cycle: at 90% context the checkpoint-watch mod stops the agent, runs `/checkpoint`, compacts and runs `/resume`; prompts that arrive meanwhile are held and written into the checkpoint. `--off` to turn it off, `--status` to inspect. See [below](#automatic-checkpoint-compact-and-resume-checkpoint-watch). |
@@ -591,8 +591,8 @@ switches, and long pauses. The flow:
 ```bash
 # In a session, before a context compact or before stepping away:
 /checkpoint pre-refactor       # writes docs/checkpoints/pre-refactor.md
-                               # (always in the main folder, also from a linked
-                               #  worktree; refuses outside a git repo)
+                               # (always in the folder the harness was started
+                               #  in; refuses outside a git repo)
 
 # Iteratively update the same named checkpoint as work progresses:
 /checkpoint pre-refactor       # overwrites the same file
@@ -634,8 +634,8 @@ staged; never a push).
 
 What `/resume` does:
 
-1. Locates `docs/checkpoints/` of the repository's main folder (no
-   `~/.claude/` fallback) plus `docs/checkpoints/` of every linked worktree, where a session confined to its worktree leaves a fallback checkpoint.
+1. Locates `docs/checkpoints/` of the folder the harness was started in (no
+   `~/.claude/` fallback, no other folder).
 2. With `--list`: prints a table (name, size, mtime, title) and stops.
 3. Otherwise resolves the target file by exact-match or prefix-match
    (ambiguous prefix → asks, never silently picks).

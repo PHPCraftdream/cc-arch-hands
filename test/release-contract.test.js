@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { join, sep } from 'node:path';
 import { embeddedTemplates } from '../lib/templates.js';
 import { tmpdir } from 'node:os';
 
@@ -31,9 +31,9 @@ function installed(kind, name, leaf) {
 
 const CHECKPOINT_SKILL = installed('skills', 'ccheckpoint', 'SKILL.md');
 const RESUME_SKILL = installed('skills', 'resume', 'SKILL.md');
-const MAIN_FOLDER_FRAGMENT = read('templates/shared/checkpoint-main-worktree.md').trimEnd();
+const LAUNCH_FOLDER_FRAGMENT = read('templates/shared/checkpoint-launch-folder.md').trimEnd();
 // Every checkpoint-family template that writes or reads checkpoints itself.
-const MAIN_FOLDER_TEMPLATES = [
+const LAUNCH_FOLDER_TEMPLATES = [
   ['skills', 'checkpoint', 'SKILL.md'], ['skills', 'resume', 'SKILL.md'],
   ['codex-skills', 'checkpoint', 'SKILL.md'], ['codex-skills', 'resume', 'SKILL.md'],
   ['opencode-skills', 'checkpoint', 'SKILL.md'], ['opencode-skills', 'ccheckpoint', 'SKILL.md'],
@@ -51,8 +51,8 @@ function bashCommands(skill) {
 
 // The published commit commands, with NAME as the stem placeholder.
 const CHECKPOINT_COMMANDS = bashCommands(CHECKPOINT_SKILL);
-// The published main-folder check.
-const GUARD_COMMANDS = bashCommands(MAIN_FOLDER_FRAGMENT);
+// The published launch-folder check.
+const GUARD_COMMANDS = bashCommands(LAUNCH_FOLDER_FRAGMENT);
 const BASH = process.platform === 'win32'
   ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe']
     .find((candidate) => existsSync(candidate)) ?? 'bash'
@@ -80,17 +80,19 @@ function makeCheckpointRepo(prefix = 'cah-ccheckpoint-') {
   return repo;
 }
 
-// The main folder as the skill resolves it: the parent of the common git dir.
-function mainFolder(cwd) {
-  return dirname(runGit(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+// A path as bash takes it inside double quotes: forward slashes on every system.
+function bashPath(path) {
+  return path.split(sep).join('/');
 }
 
 // Runs the published commands as separate calls, as the skill instructs, and
-// stops at the first failure. Returns one spawnSync result per command run.
-function runCheckpointCommands(cwd, stem = 'state', commands = CHECKPOINT_COMMANDS) {
+// stops at the first failure. `cwd` is the shell's directory, `folder` the
+// launch folder the commands name (the shell's own by default).
+// Returns one spawnSync result per command run.
+function runCheckpointCommands(cwd, stem = 'state', commands = CHECKPOINT_COMMANDS, folder = cwd) {
   const results = [];
   for (const command of commands) {
-    const script = command.replaceAll('NAME', stem).replaceAll('<folder>', mainFolder(cwd));
+    const script = command.replaceAll('NAME', stem).replaceAll('<folder>', bashPath(folder));
     const result = spawnSync(BASH, ['-c', script], { cwd, encoding: 'utf8' });
     results.push(result);
     if (result.status !== 0) break;
@@ -162,7 +164,7 @@ describe('release and generated-doc contracts', () => {
       writeFileSync(join(repo, 'docs', 'checkpoints', 'state.md'), 'updated\n');
       writeFileSync(join(repo, 'unrelated.txt'), 'staged update\n');
       runGit(repo, ['add', '--', 'unrelated.txt']);
-      const results = runCheckpointCommands(join(repo, 'sub'));
+      const results = runCheckpointCommands(join(repo, 'sub'), 'state', CHECKPOINT_COMMANDS, repo);
 
       assert.equal(results.length, CHECKPOINT_COMMANDS.length, output(results));
       assert.ok(results.every((r) => r.status === 0), output(results));
@@ -191,19 +193,26 @@ describe('release and generated-doc contracts', () => {
     }
   });
 
-  it('ccheckpoint run from a linked worktree commits in the main folder only', () => {
+  it('ccheckpoint commits in the launch folder, a linked worktree or the folder above the shell', () => {
     const repo = makeCheckpointRepo('cah-checkpoint-wt-');
     const linked = mkdtempSync(join(tmpdir(), 'cah-checkpoint-wt-linked-'));
     rmSync(linked, { recursive: true, force: true });
     try {
       runGit(repo, ['worktree', 'add', '-q', '-b', 'side', linked, 'HEAD']);
-      const sideHead = runGit(linked, ['rev-parse', 'HEAD']);
-      writeFileSync(join(repo, 'docs', 'checkpoints', 'from-side.md'), 'from side\n');
+      const mainHead = runGit(repo, ['rev-parse', 'HEAD']);
+      mkdirSync(join(linked, 'docs', 'checkpoints'), { recursive: true });
+      writeFileSync(join(linked, 'docs', 'checkpoints', 'from-side.md'), 'from side\n');
       const results = runCheckpointCommands(linked, 'from-side');
 
       assert.ok(results.every((r) => r.status === 0), output(results));
-      assert.deepEqual(committedNames(repo), ['docs/checkpoints/from-side.md']);
-      assert.equal(runGit(linked, ['rev-parse', 'HEAD']), sideHead, 'the worktree branch is untouched');
+      assert.deepEqual(committedNames(linked), ['docs/checkpoints/from-side.md']);
+      assert.equal(runGit(repo, ['rev-parse', 'HEAD']), mainHead, 'the main folder branch is untouched');
+
+      // The shell stands in the worktree, the launch folder is the main folder.
+      writeFileSync(join(repo, 'docs', 'checkpoints', 'from-main.md'), 'from main\n');
+      const fromMain = runCheckpointCommands(linked, 'from-main', CHECKPOINT_COMMANDS, repo);
+      assert.ok(fromMain.every((r) => r.status === 0), output(fromMain));
+      assert.deepEqual(committedNames(repo), ['docs/checkpoints/from-main.md']);
     } finally {
       try {
         runGit(repo, ['worktree', 'remove', '--force', linked]);
@@ -280,33 +289,43 @@ describe('release and generated-doc contracts', () => {
     }
   });
 
-  it('every checkpoint template, in every harness, carries the one shared main-folder rule', () => {
-    assert.deepEqual(GUARD_COMMANDS, [
-      'git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir',
-    ]);
-    assert.match(MAIN_FOLDER_FRAGMENT, /fails or prints nothing → not a Git repository: refuse and stop/i);
-    assert.match(MAIN_FOLDER_FRAGMENT, /main folder \(its main worktree\) is the reference point for everything/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /equals line 3 \(`--git-common-dir`\) → the caller is in the main folder/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /linked worktree \(line 1\): `<repo-root>` is the parent directory of line 3/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /Do not refuse, and do not move, merge or change anything in any worktree/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /From the caller's directory run `git worktree list --porcelain`/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /Never work around such a refusal/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /"not readable from this session"/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /the checkpoint directory becomes `<worktree>\/docs\/checkpoints\/`/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /carry this file into its docs\/checkpoints\/\.` \(a folder name, never a path\)/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /for every linked worktree that `git worktree list --porcelain` lists, its `docs\/checkpoints\/`/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /Never create or enter a worktree for a checkpoint/);
-    assert.match(MAIN_FOLDER_FRAGMENT, /any other path shared across projects\/agents/);
-    assert.doesNotMatch(MAIN_FOLDER_FRAGMENT, /~\/\.claude|TaskList|todo/, 'the shared rule stays harness-neutral');
-    for (const [kind, name, leaf] of MAIN_FOLDER_TEMPLATES) {
-      assert.ok(installed(kind, name, leaf).includes(MAIN_FOLDER_FRAGMENT), `${kind}/${name}`);
+  it('every checkpoint template, in every harness, carries the one shared launch-folder rule', () => {
+    assert.deepEqual(GUARD_COMMANDS, ['git -C "<root>" rev-parse --is-inside-work-tree']);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /written, read and committed in the folder the harness was started in/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /not in the folder the work happens in, not in another or a nested repository/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /never from the shell's current directory, and never `cd` for a checkpoint/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /does not print `true` → the launch folder is not inside a Git work tree: refuse and stop/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /The checkpoint directory is `<root>\/docs\/checkpoints\/`/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /Never work around it/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /"not readable from this session"/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /Read `<root>\/docs\/checkpoints\/` only/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /any other path shared across projects\/agents/);
+    assert.doesNotMatch(LAUNCH_FOLDER_FRAGMENT, /git-common-dir|--show-toplevel|confined|<repo-root>/, 'no main-folder resolution is left');
+    assert.doesNotMatch(LAUNCH_FOLDER_FRAGMENT, /~\/\.claude|TaskList|todo/, 'the shared rule stays harness-neutral');
+    for (const [kind, name, leaf] of LAUNCH_FOLDER_TEMPLATES) {
+      assert.ok(installed(kind, name, leaf).includes(LAUNCH_FOLDER_FRAGMENT), `${kind}/${name}`);
     }
     assert.match(CHECKPOINT_SKILL, /Invoke `Skill\('checkpoint'/);
-    assert.match(CHECKPOINT_SKILL, /git -C "<folder>" add/);
-    assert.match(CHECKPOINT_SKILL, /Never enter a worktree for this/);
-    assert.match(CHECKPOINT_SKILL, /not committed: this session is confined to its\s+worktree/);
+    assert.match(CHECKPOINT_SKILL, /git -C "<folder>" add -- docs\/checkpoints\/NAME\.md/);
+    assert.doesNotMatch(CHECKPOINT_SKILL, /:\(top\)/, 'the path is relative to the launch folder');
+    assert.match(CHECKPOINT_SKILL, /never enter\s+another folder or worktree for this/);
+    assert.match(CHECKPOINT_SKILL, /not committed: the harness\s+refused Git in/);
     assert.match(RESUME_SKILL, /Exact filename match \(with or without `\.md`\): take it/);
-    assert.match(RESUME_SKILL, /sort every `\.md` in those directories by filesystem mtime descending/);
+    assert.match(RESUME_SKILL, /sort every `\.md` in that directory by filesystem mtime descending/);
+  });
+
+  it('no checkpoint template resolves a main folder any more', () => {
+    const templates = [
+      ...LAUNCH_FOLDER_TEMPLATES,
+      ['skills', 'checkpoint-prune', 'SKILL.md'], ['skills', 'ccheckpoint', 'SKILL.md'],
+      ['opencode-skills', 'checkpoint-prune', 'SKILL.md'], ['opencode-commands', 'checkpoint-prune', 'command.md'],
+      ['omp-commands', 'checkpoint-prune', 'command.md'], ['codex-skills', 'ccheckpoint', 'SKILL.md'],
+      ['omp-commands', 'ccheckpoint', 'command.md'],
+    ];
+    for (const [kind, name, leaf] of templates) {
+      const text = installed(kind, name, leaf);
+      assert.doesNotMatch(text, /git-common-dir|worktree fallback|linked worktree|main folder/i, `${kind}/${name}`);
+    }
   });
 
   it('every checkpoint writer forbids machine paths in the file and its sample holds none', () => {
@@ -324,38 +343,33 @@ describe('release and generated-doc contracts', () => {
       assert.ok(installed(kind, name, leaf).includes(rule), `${kind}/${name}`);
     }
     const sample = installed('skills', 'checkpoint', 'SKILL.md').match(/````markdown\n([\s\S]*?)````/)[1];
-    assert.match(sample, /### main folder \[<branch>\]/);
+    assert.match(sample, /### launch folder \[<branch>\]/);
     assert.doesNotMatch(sample, /<repo-root>|<path>/, 'the sample names no path placeholder');
   });
 
-  it('the main-folder check finds the main folder on any branch and from a linked worktree', () => {
+  it('the launch-folder check passes in a work tree, a subfolder and a linked worktree, and fails outside Git', () => {
     const repo = makeCheckpointRepo('cah-checkpoint-guard-');
     const linked = mkdtempSync(join(tmpdir(), 'cah-checkpoint-guard-linked-'));
     rmSync(linked, { recursive: true, force: true });
-    const guard = (cwd) => spawnSync(BASH, ['-c', GUARD_COMMANDS[0]], { cwd, encoding: 'utf8' });
-    const lines = (result) => result.stdout.trim().split(/\r?\n/).filter(Boolean);
+    const guard = (root, env = process.env) => spawnSync(
+      BASH, ['-c', GUARD_COMMANDS[0].replaceAll('<root>', bashPath(root))], { cwd: tmpdir(), env, encoding: 'utf8' });
     try {
-      runGit(repo, ['switch', '-q', '-c', 'feature']);
-      const main = guard(join(repo, 'sub'));
-      assert.equal(main.status, 0, main.stderr);
-      const [top, gitDir, commonDir] = lines(main);
-      assert.equal(samePath(top, repo), true);
-      assert.equal(gitDir, commonDir, 'the main folder passes on any branch');
-
+      for (const root of [repo, join(repo, 'sub')]) {
+        const ok = guard(root);
+        assert.equal(ok.status, 0, ok.stderr);
+        assert.equal(ok.stdout.trim(), 'true', root);
+      }
       runGit(repo, ['worktree', 'add', '-q', '-b', 'side', linked, 'HEAD']);
       const side = guard(linked);
       assert.equal(side.status, 0, side.stderr);
-      const [linkedTop, linkedGitDir, linkedCommonDir] = lines(side);
-      assert.equal(samePath(linkedTop, linked), true);
-      assert.notEqual(linkedGitDir, linkedCommonDir, 'a linked worktree has its own git dir');
-      assert.equal(samePath(dirname(linkedCommonDir), repo), true, 'the main folder is the parent of the common dir');
+      assert.equal(side.stdout.trim(), 'true');
 
       const outside = mkdtempSync(join(tmpdir(), 'cah-checkpoint-guard-outside-'));
       try {
-        const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(outside) };
-        const none = spawnSync('git', GUARD_COMMANDS[0].split(' ').slice(1), { cwd: outside, env, encoding: 'utf8' });
+        const env = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() };
+        const none = guard(outside, env);
         assert.notEqual(none.status, 0);
-        assert.equal(none.stdout.trim(), '');
+        assert.notEqual(none.stdout.trim(), 'true');
       } finally {
         rmSync(outside, { recursive: true, force: true });
       }

@@ -20,7 +20,7 @@ Companion to `/checkpoint`. Removes checkpoint files from the same directory `/c
 
 ## Behavior
 
-1. **Locate the directory.** From the caller's working directory run `git rev-parse --path-format=absolute --show-toplevel --git-dir --git-common-dir`. **If it fails or prints nothing (outside any Git repository), refuse and stop** — checkpoints are project-scoped; never target `~/.claude/checkpoints/` or any other path shared across projects/agents. If line 2 equals line 3 the caller is in the main folder and `<repo-root>` is line 1; otherwise it is in a linked worktree and `<repo-root>` is the parent directory of line 3 (the main folder, where `/checkpoint` keeps checkpoints). Target `<repo-root>/docs/checkpoints/`; a checkpoint a confined session left in a linked worktree is not touched. If the directory doesn't exist, say so and stop.
+1. **Locate the directory.** `<root>` is the folder the harness was started in (the working directory it reports for the session, never a shell's current directory after a `cd`), where `/checkpoint` keeps checkpoints. Run `git -C "<root>" rev-parse --is-inside-work-tree`. **If it fails or does not print `true` (outside any Git work tree), refuse and stop** — checkpoints are project-scoped; never target `~/.claude/checkpoints/` or any other path shared across projects/agents. Target `<root>/docs/checkpoints/` only; a checkpoint in any other folder is not touched. If the directory doesn't exist, say so and stop.
 2. **Resolve the selection** by parsing the argument in this order — the **first rule that matches wins**:
    - **no argument** → target every checkpoint (mode: `all`).
    - **digits followed by `d` or `h`** (e.g. `14d`, `48h`) → target every file whose mtime is older than `now - N` (mode: `older-than`).

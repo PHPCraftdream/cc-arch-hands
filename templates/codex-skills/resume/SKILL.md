@@ -5,7 +5,7 @@ description: Restore context from a project-scoped checkpoint written by checkpo
 
 # Resume
 
-Run the main-folder check below from the caller's original working directory; stop if it refuses. Read only the checkpoint directories its Reading checkpoints part names.
+Run the launch-folder check below; stop if it refuses. Read only the checkpoint directory its Reading checkpoints part names.
 
 - `--list`: show each `.md` checkpoint's name, size, modification time, and first-line title, newest first. Stop without restoring.
 - No argument: choose the `.md` file with the newest filesystem modification time, including named checkpoints.
@@ -13,4 +13,4 @@ Run the main-folder check below from the caller's original working directory; st
 
 Read the selected file, tolerating hand edits. Lead with its `Session summary`, then surface open questions and decisions. Recreate unfinished tasks and dependencies only if task tools exist. Decide yourself, never ask how to merge: keep every live task unchanged and add only the unfinished saved tasks that are not already in the live list. Then continue the first ready unfinished task right away instead of waiting for confirmation; ask only when an open question blocks every ready task. Restate any saved goal and use a goal tool only when one is available and the user's intent permits it; otherwise give the user the text to resume manually. Warn when the checkpoint is older than seven days. Restoring itself does not modify the checkpoint, repository, or Git state.
 
-{{include:checkpoint-main-worktree}}
+{{include:checkpoint-launch-folder}}

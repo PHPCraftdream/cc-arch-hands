@@ -1,6 +1,6 @@
 ---
 name: checkpoint
-description: "Persist session state — summary, active goal, TaskList with blockedBy, recent decisions, open questions, repo state — to docs/checkpoints/ in the repository's main folder (also when run from a linked worktree). Use before auto-compact, a long pause, or a machine switch. Pairs with /resume."
+description: "Persist session state — summary, active goal, TaskList with blockedBy, recent decisions, open questions, repo state — to docs/checkpoints/ of the folder the harness was started in. Use before auto-compact, a long pause, or a machine switch. Pairs with /resume."
 ---
 
 # checkpoint
@@ -16,20 +16,20 @@ Write the live session state to one markdown file so a later session (or this on
 
 Names are slugs (lowercase, hyphens, no spaces); `/resume pre-refactor` finds it.
 
-{{include:checkpoint-main-worktree}}
+{{include:checkpoint-launch-folder}}
 
 {{include:checkpoint-no-machine-paths}}
 
 ## Behavior
 
-1. **Guard** as above. Target: `<name>.md`, else `YYYY-MM-DD-HHMM.md`, in the checkpoint directory: `<repo-root>/docs/checkpoints/`, or the worktree fallback above.
+1. **Guard** as above. Target: `<name>.md`, else `YYYY-MM-DD-HHMM.md`, in `<root>/docs/checkpoints/`.
 2. **Collect** (omit an absent item silently):
    - **Session summary** — 5–15 sentences in your own words: what the user is working on, what is done, what is in flight, live hypotheses, inspected files/URLs, active /loop or /babysit timers. This is what survives compact: write it for a stranger. Uncertain → say "unclear", don't smooth it over.
    - **Active goal** — a `/goal` Stop hook's condition, verbatim.
    - **TaskList** — call TaskList; record `id`, `status`, `subject`, `blockedBy`. Order: in_progress, pending, completed (latest 10), deleted as a count only.
    - **Decisions** — up to 5 recent material ones: what was chosen, what was rejected. None clearly visible → skip, never invent.
    - **Open questions** — unresolved items flagged as needing user input.
-   - **Repo state** — as described above: the main folder first, then every linked worktree and what is done there.
+   - **Repo state** — as described above: the launch folder first, then every other worktree and what is done there.
 3. **Write** the file:
 
    ````markdown
@@ -56,7 +56,7 @@ Names are slugs (lowercase, hyphens, no spaces); `/resume pre-refactor` finds it
    - …
 
    ## Repo state
-   ### main folder [<branch>]
+   ### launch folder [<branch>]
    ```
    <git status>
    ```

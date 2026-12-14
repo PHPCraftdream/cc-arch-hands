@@ -1,6 +1,6 @@
 ---
 name: resume
-description: "Read the latest (or named) checkpoint written by /checkpoint from the repository's main folder (also when run from a linked worktree), rebuild the TaskList via TaskCreate, restate the active goal, and surface open questions. Use after auto-compact, after a pause, or when starting a fresh session on the same work."
+description: "Read the latest (or named) checkpoint written by /checkpoint from the folder the harness was started in, rebuild the TaskList via TaskCreate, restate the active goal, and surface open questions. Use after auto-compact, after a pause, or when starting a fresh session on the same work."
 ---
 
 # resume
@@ -16,13 +16,13 @@ The other half of `/checkpoint`: load a snapshot, restore what is missing, keep 
 /resume 2026-06-19     # prefix match; ambiguous → ask
 ```
 
-{{include:checkpoint-main-worktree}}
+{{include:checkpoint-launch-folder}}
 
 ## Behavior
 
-1. **Guard** as above; read the checkpoint directories named under Reading checkpoints.
-2. **`--list`:** print folder, name, size, mtime and first-line title, newest first. Stop.
-3. **Pick the file.** No argument: sort every `.md` in those directories by filesystem mtime descending, take the first. With an argument:
+1. **Guard** as above; read the checkpoint directory named under Reading checkpoints.
+2. **`--list`:** print name, size, mtime and first-line title, newest first. Stop.
+3. **Pick the file.** No argument: sort every `.md` in that directory by filesystem mtime descending, take the first. With an argument:
    - Exact filename match (with or without `.md`): take it.
    - Otherwise prefix match; several → list them and ask.
    - None → say so and stop. Never invent state.
@@ -34,4 +34,4 @@ The other half of `/checkpoint`: load a snapshot, restore what is missing, keep 
    - `user message`: the user's newest instructions, given after the snapshot. They take priority over the snapshot's plan: act on them first.
    - `task notification`: a background task finished. Take its result into account; do not start that task again.
    - `scheduled trigger`, `queued prompt` and anything else: act on it only if it still applies; a stale tick or a repeated wake-up is skipped.
-9. **Continue the work in this same turn**, in the folder the checkpoint names for it (the main folder or a listed worktree): keep the `in_progress` task or start the lowest-id ready one. Ask only if an open question blocks every ready task.
+9. **Continue the work in this same turn**, in the folder the checkpoint names for it (the launch folder or a listed worktree): keep the `in_progress` task or start the lowest-id ready one. Ask only if an open question blocks every ready task.

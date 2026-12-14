@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Checkpoints are made, read, listed, pruned and committed only in the launch folder, the folder the harness was started in, in every harness (Claude, Codex, OpenCode, OMP). This replaces the main-folder rule of 0.19.0: a checkpoint never goes to the folder the work happens in, a nested or another repository, the parent repository of a linked worktree or a folder a shell has moved to with `cd`; a session started in a linked worktree keeps its checkpoints there. The shared text is `templates/shared/checkpoint-launch-folder.md` (the old `checkpoint-main-worktree.md` is gone), the check is `git -C "<root>" rev-parse --is-inside-work-tree`, the commit commands use a path relative to the launch folder, and the commit helper `commit-checkpoint.mjs` takes `--name <file>.md [--root <launch-folder>]` (without `--root` it works in its own directory). The fallback into a worktree and the "confined to its worktree" paths are gone.
+
+### Fixed
+
+- The checkpoint-watch cycle (`/ccheckpoint-now`, the 90% cycle and the silence cycle) stopped with "the checkpoint … was not written" when the file existed: the mod looked for it in the repository of the shell's current directory, while `/checkpoint` had written it into another repository (a nested repository inside the launch folder, or the folder above it). The mod now takes the folder from `$.session.root()`, the folder the session started in, which a shell `cd` does not move (a host without it: `$.session.cwd()`), looks for the file only there and commits there.
+
 ## [0.20.0] - 2026-12-12
 
 ### Added

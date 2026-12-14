@@ -6,7 +6,7 @@ import {
   unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 function git(args, cwd, env = process.env) {
   return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -32,36 +32,24 @@ function result(status, detail) {
   console.log(JSON.stringify({ status, ...detail }));
 }
 
-function run(name) {
+function run(name, rootArg) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/.test(name || '')) {
     throw new Error('checkpoint name must be a safe slug or timestamp .md basename');
   }
+  // The launch folder holds the checkpoint; it is given by the caller, never the shell's current directory.
+  const launch = realpathSync(resolve(rootArg ?? process.cwd()));
   let lines;
   try {
-    lines = git(['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir'],
-      process.cwd()).split(/\r?\n/);
-  } catch { return { status: 'skipped', reason: 'caller is outside a Git repository' }; }
-  const [top, gitDir, commonDir] = lines;
-  if (!top) return { status: 'skipped', reason: 'caller is outside a Git repository' };
+    lines = git(['rev-parse', '--path-format=absolute', '--show-toplevel'], launch).split(/\r?\n/);
+  } catch { return { status: 'skipped', reason: 'launch folder is outside a Git repository' }; }
+  const [top] = lines;
+  if (!top) return { status: 'skipped', reason: 'launch folder is outside a Git repository' };
   // Git older than 2.31 echoes the unknown --path-format option instead of failing.
-  if (lines.length !== 3 || top.startsWith('--')) throw new Error('Git 2.31 or newer is required');
-  // Checkpoints live in the main folder; from a linked worktree (own git dir) work there,
-  // unless the session was confined to its worktree and wrote the checkpoint there instead.
-  const common = realpathSync(commonDir);
-  const linked = realpathSync(gitDir) !== common;
-  const own = realpathSync(top);
-  const fallback = linked && !existsSync(join(dirname(common), 'docs', 'checkpoints', name))
-    && existsSync(join(own, 'docs', 'checkpoints', name));
-  const root = linked && !fallback ? dirname(common) : own;
-  if (linked && !fallback) {
-    let mainTop;
-    try { mainTop = git(['rev-parse', '--show-toplevel'], root); } catch { mainTop = null; }
-    if (!mainTop || realpathSync(mainTop) !== root) {
-      return { status: 'skipped', reason: `main folder ${root} is not a work tree` };
-    }
-  }
+  if (lines.length !== 1 || top.startsWith('--')) throw new Error('Git 2.31 or newer is required');
+  // Git runs from the top of the repository that holds the launch folder.
+  const root = realpathSync(top);
 
-  const directory = join(root, 'docs', 'checkpoints');
+  const directory = join(launch, 'docs', 'checkpoints');
   const actualDirectory = realpathSync(directory);
   const expectedDirectory = resolve(directory);
   const sameDirectory = process.platform === 'win32'
@@ -70,12 +58,12 @@ function run(name) {
   if (!sameDirectory) throw new Error('checkpoint directory is redirected');
   const path = join(directory, name);
   if (!lstatSync(path).isFile()) throw new Error('checkpoint is not a regular file');
-  const rel = `docs/checkpoints/${name}`;
   const actualPath = realpathSync(path);
   const relativePath = relative(root, actualPath);
   if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
     throw new Error('checkpoint escapes the repository');
   }
+  const rel = relativePath.split(sep).join('/');
 
   const indexName = git(['rev-parse', '--git-path', 'index'], root);
   const realIndex = isAbsolute(indexName) ? indexName : resolve(root, indexName);
@@ -156,9 +144,12 @@ function run(name) {
 }
 
 try {
-  const [flag, name] = process.argv.slice(2);
-  if (flag !== '--name' || process.argv.length !== 4) throw new Error('usage: commit-checkpoint.mjs --name <safe-basename.md>');
-  const outcome = run(name);
+  const [flag, name, rootFlag, rootArg] = process.argv.slice(2);
+  const usage = 'usage: commit-checkpoint.mjs --name <safe-basename.md> [--root <launch-folder>]';
+  if (flag !== '--name' || !(process.argv.length === 4 || (rootFlag === '--root' && process.argv.length === 6))) {
+    throw new Error(usage);
+  }
+  const outcome = run(name, rootArg);
   result(outcome.status, outcome);
 } catch (error) {
   result('failed', { reason: error.message });

@@ -25,9 +25,7 @@ const settle = async () => {
 
 function defaultGit(argv) {
   const args = argv.slice(1);
-  if (args[0] === 'rev-parse' && args.includes('--git-common-dir')) {
-    return { exitCode: 0, stdout: '/repo\n/repo/.git\n/repo/.git\n', stderr: '' };
-  }
+  if (args.includes('--is-inside-work-tree')) return { exitCode: 0, stdout: 'true\n', stderr: '' };
   if (args.includes('check-ignore')) return { exitCode: 1, stdout: '', stderr: '' };
   if (args.includes('--short')) return { exitCode: 0, stdout: 'abc1234\n', stderr: '' };
   return { exitCode: 0, stdout: '', stderr: '' };
@@ -42,6 +40,8 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
   const h = {
     percent,
     tokens: 300_000,
+    // The folder the session started in ($.session.root()).
+    root: '/repo',
     // Per-source settings (local, user); a source not listed here reads `settings`.
     bySource: null,
     settings: mode ? { cahCheckpointWatch: { mode } } : {},
@@ -61,6 +61,7 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
   const $ = {
     plugin: { name: PLUGIN },
     session: {
+      root: async () => h.root,
       usage: async () => ({ context: { percent: h.percent, tokens: h.tokens } }),
       compact: async (args) => { calls.compact.push(args); return h.compact(args); },
     },
@@ -366,7 +367,7 @@ describe('checkpoint-watch engine: silence timer', () => {
   it('does nothing outside a Git repository', async () => {
     const h = harness({
       mode: null,
-      git: (argv) => (argv.includes('--show-toplevel') && !argv.includes('--git-common-dir')
+      git: (argv) => (argv.includes('--is-inside-work-tree')
         ? { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } : defaultGit(argv)),
     });
     h.bySource = { local: {}, user: idleOn() };
@@ -688,7 +689,7 @@ describe('checkpoint-watch engine: the full cycle', () => {
     assert.match(saved, /### 3\. \d{2}:\d{2}:\d{2} · scheduled trigger\n\n```text\nlate tick\n```/);
 
     await h.flush(0);
-    const spec = `:(top)docs/checkpoints/${name}.md`;
+    const spec = `docs/checkpoints/${name}.md`;
     assert.deepEqual(h.calls.process.find((argv) => argv.includes('commit')),
       ['git', '-C', '/repo', 'commit', '--only', '-m', `checkpoint: ${name}`, '--', spec]);
     assert.ok(h.calls.log.some((line) => line.includes(`checkpoint ${name}: committed abc1234`)));
@@ -1196,17 +1197,45 @@ describe('checkpoint-watch engine: helpers', () => {
     assert.equal(ownTurn(c, undefined, 'resume'), false);
   });
 
-  it('finds the checkpoint in the main folder, or in the worktree', async () => {
+  it('finds the checkpoint in the launch folder only, wherever the shell or the work is', async () => {
     const files = {};
+    let root = '/proj/';
     const $ = {
-      process: { run: async () => ({ exitCode: 0, stdout: '/wt\n/repo/.git/worktrees/wt\n/repo/.git\n' }) },
+      session: { root: async () => root },
+      process: { run: async () => { throw new Error('the lookup must not run Git'); } },
       fs: { exists: async (path) => path in files },
     };
     assert.equal(await findCheckpoint($, 'n'), null);
-    files['/wt/docs/checkpoints/n.md'] = '';
-    assert.deepEqual(await findCheckpoint($, 'n'), { folder: '/wt', path: '/wt/docs/checkpoints/n.md' });
-    files['/repo/docs/checkpoints/n.md'] = '';
-    assert.deepEqual(await findCheckpoint($, 'n'), { folder: '/repo', path: '/repo/docs/checkpoints/n.md' });
+    // The nested repository the work happens in, and the folder above, are not looked at.
+    files['/proj/frontend/docs/checkpoints/n.md'] = '';
+    files['/docs/checkpoints/n.md'] = '';
+    assert.equal(await findCheckpoint($, 'n'), null);
+    files['/proj/docs/checkpoints/n.md'] = '';
+    assert.deepEqual(await findCheckpoint($, 'n'), { folder: '/proj', path: '/proj/docs/checkpoints/n.md' });
+    root = 'D:\\proj\\';
+    files['D:\\proj/docs/checkpoints/n.md'] = '';
+    assert.deepEqual(await findCheckpoint($, 'n'), { folder: 'D:\\proj', path: 'D:\\proj/docs/checkpoints/n.md' });
+    $.session.root = async () => { throw new Error('no session'); };
+    assert.equal(await findCheckpoint($, 'n'), null);
+  });
+
+  it('a cycle started in an outer folder finds and commits the checkpoint there, whatever the shell directory', async () => {
+    const h = harness({ mode: 'commit' });
+    h.root = '/outer';
+    const name = await startCycle(h);
+    const held = await h.emit('prompt.submit', { text: 'background task done', origin: { kind: 'task-notification' }, wait: false });
+    assert.deepEqual(held, { drop: DROP_REASON });
+    await h.emit('turn.start', { turnId: 'T3', text: `<command-name>/checkpoint</command-name>\n<command-args>${name}</command-args>` });
+    h.files[`/outer/docs/checkpoints/${name}.md`] = '# Checkpoint\n\n## Session summary\nwork\n';
+    await h.emit('turn.complete', { turnId: 'T3', reason: 'answer' });
+    await h.flush(500);
+    await h.emit('turn.start', { turnId: 'T4', text: `<command-name>/resume</command-name>\n<command-args>${name}</command-args>` });
+    assert.equal(h.w.cycle, null, 'the cycle ran to the end');
+    assert.match(h.files[`/outer/docs/checkpoints/${name}.md`], /## Held events/);
+    await h.flush(0);
+    assert.deepEqual(h.calls.process.find((argv) => argv.includes('commit')),
+      ['git', '-C', '/outer', 'commit', '--only', '-m', `checkpoint: ${name}`, '--', `docs/checkpoints/${name}.md`]);
+    assert.ok(h.calls.log.some((line) => line.includes(`checkpoint ${name}: committed abc1234`)));
   });
 });
 

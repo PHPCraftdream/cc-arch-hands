@@ -167,31 +167,32 @@ function firstLine(text) {
   return String(text ?? '').trim().split(/\r?\n/)[0] || 'unknown error';
 }
 
-function parentDir(path) {
-  return path.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '');
+// The launch folder: where the session started (a shell `cd` does not move it).
+// The checkpoint skill writes there and nowhere else. A host without
+// $.session.root falls back to the session's directory.
+async function launchFolder($) {
+  let root;
+  try {
+    root = await $.session.root();
+  } catch {
+    try { root = await $.session.cwd(); } catch { return null; }
+  }
+  const folder = String(root ?? '').replace(/[\\/]+$/, '');
+  return folder || null;
 }
 
-// The checkpoint skill writes into the repository's main folder, or into the
-// worktree when the session is confined to it.
 export async function findCheckpoint($, name) {
-  const r = await $.process.run(['git', 'rev-parse', '--path-format=absolute',
-    '--show-toplevel', '--git-dir', '--git-common-dir']);
-  if (r.exitCode !== 0) return null;
-  const [top, gitDir, common] = r.stdout.trim().split(/\r?\n/);
-  if (!top || !gitDir || !common) return null;
-  const main = gitDir === common ? top : parentDir(common);
-  for (const folder of [...new Set([main, top])]) {
-    const path = `${folder}/docs/checkpoints/${name}.md`;
-    if (await $.fs.exists(path)) return { folder, path };
-  }
-  return null;
+  const folder = await launchFolder($);
+  if (!folder) return null;
+  const path = `${folder}/docs/checkpoints/${name}.md`;
+  return (await $.fs.exists(path)) ? { folder, path } : null;
 }
 
 export async function commitCheckpoint($, folder, name) {
   const rel = `docs/checkpoints/${name}.md`;
   const ignored = await $.process.run(['git', '-C', folder, 'check-ignore', '-q', '--', rel]);
   if (ignored.exitCode === 0) return 'not committed: docs/checkpoints/ is ignored';
-  const spec = `:(top)${rel}`;
+  const spec = rel;
   const add = await $.process.run(['git', '-C', folder, 'add', '--', spec]);
   if (add.exitCode !== 0) return `not committed: ${firstLine(add.stderr)}`;
   const commit = await $.process.run(['git', '-C', folder, 'commit', '--only', '-m', `checkpoint: ${name}`, '--', spec]);
@@ -498,7 +499,12 @@ function disarmIdle(w) {
 }
 
 async function inGitRepo($) {
-  try { return (await $.process.run(['git', 'rev-parse', '--show-toplevel'])).exitCode === 0; } catch { return false; }
+  const folder = await launchFolder($);
+  if (!folder) return false;
+  try {
+    const r = await $.process.run(['git', '-C', folder, 'rev-parse', '--is-inside-work-tree']);
+    return r.exitCode === 0 && r.stdout.trim() === 'true';
+  } catch { return false; }
 }
 
 // Armed when a main-loop turn ends; the next turn or a cycle disarms it.

@@ -25,8 +25,9 @@ function repo(t) {
   return dir;
 }
 
-function commit(cwd, name, env = process.env) {
-  const call = spawnSync(process.execPath, [helper, '--name', name], { cwd, env, encoding: 'utf8' });
+function commit(cwd, name, env = process.env, root = null) {
+  const args = [helper, '--name', name, ...(root ? ['--root', root] : [])];
+  const call = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8' });
   return { exit: call.status, data: JSON.parse(call.stdout), stderr: call.stderr };
 }
 
@@ -71,44 +72,52 @@ describe('Codex ccheckpoint commit helper', () => {
     assert.equal(commit(outside, 'session.md', env).data.status, 'skipped');
   });
 
-  it('run from a linked worktree, commits the file in the main folder only', (t) => {
+  it('a linked worktree as the launch folder keeps and commits its own checkpoint', (t) => {
     const dir = repo(t);
     const linked = join(dir, 'linked worktree');
-    git(dir, 'worktree', 'add', '--detach', linked);
-    writeFileSync(join(dir, 'docs', 'checkpoints', 'linked.md'), '# linked\n');
-    const linkedHead = git(linked, 'rev-parse', 'HEAD');
+    git(dir, 'worktree', 'add', '-q', '-b', 'linked', linked);
+    mkdirSync(join(linked, 'docs', 'checkpoints'), { recursive: true });
+    writeFileSync(join(linked, 'docs', 'checkpoints', 'linked.md'), '# linked\n');
+    const mainHead = git(dir, 'rev-parse', 'HEAD');
     const result = commit(linked, 'linked.md');
     assert.equal(result.exit, 0, result.stderr);
     assert.equal(result.data.status, 'committed');
-    assert.equal(git(dir, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: linked');
-    assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'docs/checkpoints/linked.md');
-    assert.equal(git(linked, 'rev-parse', 'HEAD'), linkedHead, 'the worktree HEAD is untouched');
-    assert.equal(existsSync(join(linked, 'docs', 'checkpoints', 'linked.md')), false, 'nothing is written into the worktree');
-  });
-
-  it('commits a fallback checkpoint in the worktree when the main folder has none', (t) => {
-    const dir = repo(t);
-    const linked = join(dir, 'confined worktree');
-    git(dir, 'worktree', 'add', '-q', '-b', 'confined', linked);
-    mkdirSync(join(linked, 'docs', 'checkpoints'), { recursive: true });
-    writeFileSync(join(linked, 'docs', 'checkpoints', 'confined.md'), '# confined\n');
-    const mainHead = git(dir, 'rev-parse', 'HEAD');
-    const result = commit(linked, 'confined.md');
-    assert.equal(result.exit, 0, result.stderr);
-    assert.equal(result.data.status, 'committed');
-    assert.equal(git(linked, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: confined');
+    assert.equal(git(linked, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: linked');
     assert.equal(git(dir, 'rev-parse', 'HEAD'), mainHead, 'the main folder branch is untouched');
   });
 
-  it('commits from a subdirectory of the main folder on any branch', (t) => {
+  it('works in the given launch folder, not in the shell directory of a nested repository', (t) => {
+    const outer = repo(t);
+    const nested = join(outer, 'frontend');
+    mkdirSync(nested);
+    git(nested, 'init', '-q');
+    git(nested, 'config', 'user.name', 'Test User');
+    git(nested, 'config', 'user.email', 'test@example.invalid');
+    writeFileSync(join(nested, 'app.txt'), 'base\n');
+    git(nested, 'add', '--', 'app.txt');
+    git(nested, 'commit', '-qm', 'nested base');
+    writeFileSync(join(outer, 'docs', 'checkpoints', 'outer.md'), '# outer\n');
+    const nestedHead = git(nested, 'rev-parse', 'HEAD');
+    const result = commit(nested, 'outer.md', process.env, outer);
+    assert.equal(result.exit, 0, result.stderr);
+    assert.equal(result.data.status, 'committed');
+    assert.equal(git(outer, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: outer');
+    assert.equal(git(outer, 'show', '--name-only', '--format=', 'HEAD'), 'docs/checkpoints/outer.md');
+    assert.equal(git(nested, 'rev-parse', 'HEAD'), nestedHead, 'the nested repository is untouched');
+    // Without the launch folder the shell directory is taken, and it holds no checkpoint.
+    assert.equal(commit(nested, 'outer.md').data.status, 'failed');
+  });
+
+  it('commits a checkpoint kept in a subfolder that is the launch folder', (t) => {
     const dir = repo(t);
-    git(dir, 'switch', '-q', '-c', 'feature');
-    mkdirSync(join(dir, 'sub'));
-    writeFileSync(join(dir, 'docs', 'checkpoints', 'feature.md'), '# feature\n');
-    const result = commit(join(dir, 'sub'), 'feature.md');
+    const sub = join(dir, 'sub');
+    mkdirSync(join(sub, 'docs', 'checkpoints'), { recursive: true });
+    writeFileSync(join(sub, 'docs', 'checkpoints', 'feature.md'), '# feature\n');
+    const result = commit(dir, 'feature.md', process.env, sub);
     assert.equal(result.exit, 0, result.stderr);
     assert.equal(result.data.status, 'committed');
     assert.equal(git(dir, 'show', '-s', '--format=%s', 'HEAD'), 'checkpoint: feature');
+    assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'sub/docs/checkpoints/feature.md');
   });
 
   it('does not touch a pre-existing Git index lock', (t) => {
