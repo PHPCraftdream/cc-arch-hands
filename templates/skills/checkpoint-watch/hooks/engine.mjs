@@ -181,6 +181,17 @@ async function launchFolder($) {
   return folder || null;
 }
 
+// `<args> --root "<folder>"`: /checkpoint and /resume take the launch folder from it.
+async function withRoot($, args) {
+  const folder = await launchFolder($);
+  return folder ? `${args} --root "${folder}"` : args;
+}
+
+async function notWritten($, c) {
+  const folder = await launchFolder($);
+  return `the checkpoint ${c.name}.md was not written${folder ? ` in ${folder}/docs/checkpoints` : ''}`;
+}
+
 export async function findCheckpoint($, name) {
   const folder = await launchFolder($);
   if (!folder) return null;
@@ -306,7 +317,7 @@ export async function restoreCycle(w, $) {
     if (!c.file) {
       // /checkpoint may not have run yet (queued): ask again; any other phase cannot go on without it.
       if (c.phase === 'queued') later(w, $, 0, c, () => slash($, 'checkpoint', c.name));
-      else fail(w, $, `the checkpoint ${c.name}.md was not written`, c);
+      else fail(w, $, await notWritten($, c), c);
       persist(w, $);
       return;
     }
@@ -367,6 +378,8 @@ async function watchMode(w, $) {
 
 // Runs a slash command; a host that refuses it after a stop (Esc, an abort) gets the same text as a prompt.
 async function slash($, command, args) {
+  // The cycle names its folder: the environment's directory follows a shell `cd`, the session root does not.
+  if (command === 'checkpoint' || command === 'resume') args = await withRoot($, args);
   try {
     return await $.command.run({ command, args });
   } catch (error) {
@@ -599,7 +612,7 @@ async function compact(w, $, c, attempt) {
   if (attempt === 1) {
     c.file = await findCheckpoint($, c.name);
     if (w.cycle !== c) return;
-    if (!c.file) { fail(w, $, `the checkpoint ${c.name}.md was not written`, c); return; }
+    if (!c.file) { fail(w, $, await notWritten($, c), c); return; }
     // The size before the compaction: a reload uses it to tell whether the compaction happened
     // (a cycle picked up after a reload keeps the size saved before it).
     if (!Number.isFinite(c.tokens)) {

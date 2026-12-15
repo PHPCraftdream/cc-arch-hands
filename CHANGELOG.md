@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The checkpoint-watch cycle (`/ccheckpoint-now`, the 90% cycle and the silence cycle) stopped with "the checkpoint … was not written" when the file existed: the mod looked for it in the repository of the shell's current directory, while `/checkpoint` had written it into another repository (a nested repository inside the launch folder, or the folder above it). The mod now takes the folder from `$.session.root()`, the folder the session started in, which a shell `cd` does not move (a host without it: `$.session.cwd()`), looks for the file only there and commits there.
+- The same stop remained after that fix when the agent wrote the checkpoint elsewhere: Claude Code moves the "Primary working directory" of the environment after a shell `cd`, so the agent took a nested repository for the launch folder while the mod looked in the folder the session started in. The cycle now names its folder: it runs `/checkpoint <name> --root "<folder>"` and `/resume <name> --root "<folder>"`, and the checkpoint and resume skills take `<root>` from `--root` first (the shared rule says the launch folder is where the session began, not where the environment directory has moved). The "was not written" message names the folder it searched.
 
 ## [0.20.0] - 2026-12-12
 

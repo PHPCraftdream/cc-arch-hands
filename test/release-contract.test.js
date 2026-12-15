@@ -328,6 +328,15 @@ describe('release and generated-doc contracts', () => {
     }
   });
 
+  it('the launch-folder rule takes --root before the environment directory, which a shell cd moves', () => {
+    const rule = read('templates/shared/checkpoint-launch-folder.md');
+    assert.match(rule, /path after `--root`/);
+    assert.match(rule, /not the current one/);
+    for (const name of ['checkpoint', 'resume']) {
+      assert.match(installed('skills', name, 'SKILL.md'), /--root "<path>"/, name);
+    }
+  });
+
   it('every checkpoint writer forbids machine paths in the file and its sample holds none', () => {
     const rule = read('templates/shared/checkpoint-no-machine-paths.md').trimEnd();
     assert.match(rule, /holds no absolute path of this one/);

@@ -1,6 +1,11 @@
 ## Launch folder only
 
-A checkpoint is written, read and committed in the folder the harness was started in, the launch folder `<root>`, and nowhere else: not in the folder the work happens in, not in another or a nested repository, not in the parent repository of a worktree, not in a folder a shell has moved to with `cd`. The launch folder is the working directory the harness reports for the session (the "Primary working directory" of the environment, the `<cwd>` of the environment context). It may be the folder of the work or not: take it from the harness, never from the shell's current directory, and never `cd` for a checkpoint. Run every Git command as `git -C "<root>" …` and write the file by absolute path with the file tools (create the directory if missing). First check:
+A checkpoint is written, read and committed in the folder the harness was started in, the launch folder `<root>`, and nowhere else: not in the folder the work happens in, not in another or a nested repository, not in the parent repository of a worktree, not in a folder a shell has moved to with `cd`. `<root>` is, in this order:
+
+1. The path after `--root` in the arguments (`--root "<path>"`), when there is one. An automation that knows the launch folder passes it, as the checkpoint-watch mod does; it wins over everything below. Never take `--root` for part of a checkpoint name.
+2. Otherwise the working directory the harness reported when the session started (the "Primary working directory" of the environment, the `<cwd>` of the environment context). A harness may move that directory after a shell `cd` (a note such as `working directory: X (was Y)`): then the launch folder is the one the session began in, not the current one. If you cannot tell which it was, use the reported directory and name it in your report.
+
+It may be the folder of the work or not: never take it from the shell's current directory, and never `cd` for a checkpoint. Run every Git command as `git -C "<root>" …` and write the file by absolute path with the file tools (create the directory if missing). First check:
 
 ```bash
 git -C "<root>" rev-parse --is-inside-work-tree

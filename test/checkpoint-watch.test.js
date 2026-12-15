@@ -135,6 +135,11 @@ function harness({ mode = 'checkpoint', percent = 95, git = defaultGit } = {}) {
 }
 
 // A main turn reaches the threshold in a tool call, then ends.
+// What the cycle passes to /checkpoint and /resume: the name and the launch folder.
+function rooted(h, name) {
+  return `${name} --root "${h.root}"`;
+}
+
 async function startCycle(h) {
   await h.emit('turn.start', { turnId: 'T1', text: 'work' });
   await h.emit('tool.call', { tool: 'Bash' });
@@ -144,7 +149,7 @@ async function startCycle(h) {
 }
 
 async function runCheckpointTurn(h, name, { write = true } = {}) {
-  await h.emit('turn.start', { turnId: 'T3', text: `<command-name>/checkpoint</command-name>\n<command-args>${name}</command-args>` });
+  await h.emit('turn.start', { turnId: 'T3', text: `<command-name>/checkpoint</command-name>\n<command-args>${rooted(h, name)}</command-args>` });
   if (write) h.files[`/repo/docs/checkpoints/${name}.md`] = '# Checkpoint\n\n## Session summary\nwork\n';
   await h.emit('turn.complete', { turnId: 'T3', reason: 'answer' });
   await h.flush(500);
@@ -187,7 +192,7 @@ describe('checkpoint-watch engine: trigger', () => {
     await h.emit('turn.complete', { turnId: 'T1', reason: 'answer' });
     await h.flush(0);
     assert.deepEqual(h.calls.abort, []);
-    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: name }]);
+    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: rooted(h, name) }]);
   });
 
   it('aborts a turn that keeps calling tools only as a last resort', async () => {
@@ -243,10 +248,10 @@ describe('checkpoint-watch engine: idle compaction', () => {
     const name = h.w.cycle.name;
     await h.flush(0);
     assert.deepEqual(h.calls.abort, []);
-    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: name }]);
+    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: rooted(h, name) }]);
     await runCheckpointTurn(h, name);
     assert.deepEqual(h.calls.compact, [{ instructions: COMPACT_INSTRUCTIONS }]);
-    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: rooted(h, name) });
     await h.emit('turn.start', { turnId: 'T4', text: `/resume ${name}` });
     await h.flush(0);
     assert.equal(h.w.cycle, null);
@@ -311,10 +316,10 @@ describe('checkpoint-watch engine: silence timer', () => {
     const name = h.w.cycle.name;
     assert.equal(h.w.cycle.trigger, 'idle');
     assert.deepEqual(h.calls.abort, []);
-    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: name }]);
+    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: rooted(h, name) }]);
     await runCheckpointTurn(h, name);
     assert.deepEqual(h.calls.compact, [{ instructions: COMPACT_INSTRUCTIONS }]);
-    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: rooted(h, name) });
     await h.emit('turn.start', { turnId: 'T4', text: `/resume ${name}` });
     await h.flush(0);
     assert.equal(h.w.cycle, null);
@@ -675,7 +680,7 @@ describe('checkpoint-watch engine: the full cycle', () => {
 
     await runCheckpointTurn(h, name);
     assert.deepEqual(h.calls.compact, [{ instructions: COMPACT_INSTRUCTIONS }]);
-    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: rooted(h, name) });
 
     const late = await h.emit('prompt.submit', { text: 'late tick', origin: { kind: 'scheduled-trigger' }, isMeta: true, wait: false });
     assert.deepEqual(late, { drop: DROP_REASON });
@@ -729,7 +734,7 @@ describe('checkpoint-watch engine: the full cycle', () => {
     assert.equal(h.calls.compact.length, COMPACT_TRIES);
     assert.deepEqual(h.calls.command.slice(-2), [
       { command: 'compact', args: COMPACT_INSTRUCTIONS },
-      { command: 'resume', args: name },
+      { command: 'resume', args: rooted(h, name) },
     ]);
   });
 });
@@ -768,10 +773,10 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     h.commandError = new Error('cah-checkpoint-watch: $.command.run: the session was stopped and nobody has sent input since');
     const name = await startCycle(h);
     assert.deepEqual(h.calls.abort, []);
-    assert.deepEqual(h.calls.submit, [`/checkpoint ${name}`]);
+    assert.deepEqual(h.calls.submit, [`/checkpoint ${rooted(h, name)}`]);
     assert.ok(h.w.cycle, 'the cycle goes on');
     await runCheckpointTurn(h, name);
-    assert.deepEqual(h.calls.submit.at(-1), `/resume ${name}`);
+    assert.deepEqual(h.calls.submit.at(-1), `/resume ${rooted(h, name)}`);
   });
 
   it('any other command error stops the cycle', async () => {
@@ -871,7 +876,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     await reloaded.emit('session.start', {});
     await reloaded.flush(0);
     assert.equal(reloaded.w.cycle.name, name);
-    assert.deepEqual(reloaded.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(reloaded.calls.command.at(-1), { command: 'resume', args: rooted(reloaded, name) });
     await reloaded.emit('turn.start', { turnId: 'T4', text: `/resume ${name}` });
     await reloaded.flush(0);
     assert.equal(reloaded.w.cycle, null);
@@ -952,7 +957,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
 
   it('a reload before /checkpoint ran asks for it again; once the file exists it goes on to compact', async () => {
     const without = await reloadIn('queued', { file: false });
-    assert.deepEqual(without.reloaded.calls.command, [{ command: 'checkpoint', args: without.name }]);
+    assert.deepEqual(without.reloaded.calls.command, [{ command: 'checkpoint', args: rooted(without.reloaded, without.name) }]);
     assert.equal(without.reloaded.w.cycle.phase, 'queued');
     const written = await reloadIn('queued');
     assert.deepEqual(written.reloaded.calls.command.map((c) => c.command), ['resume'], 'no second /checkpoint');
@@ -970,7 +975,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     assert.equal(pending.reloaded.calls.compact.length, 1, 'the context is still full: compact');
     const done = await reloadIn('compacting', { saved: 900_000, now: 40_000 });
     assert.equal(done.reloaded.calls.compact.length, 0, 'the context shrank: it already happened');
-    assert.deepEqual(done.reloaded.calls.command.at(-1), { command: 'resume', args: done.name });
+    assert.deepEqual(done.reloaded.calls.command.at(-1), { command: 'resume', args: rooted(done.reloaded, done.name) });
     const unknown = await reloadIn('compacting', { saved: null, now: 40_000 });
     assert.equal(unknown.reloaded.calls.compact.length, 1, 'without a saved size it compacts');
   });
@@ -995,7 +1000,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     const name = await startCycle(h);
     assert.ok(name);
     await runCheckpointTurn(h, name);
-    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: rooted(h, name) });
     await h.emit('turn.start', { turnId: 'T4', text: `/resume ${name}` });
     assert.equal(h.w.cycle, null);
   });
@@ -1011,7 +1016,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     const refused = await reloaded.emit('tool.call', { tool: 'Bash' });
     assert.equal(refused.deny, stopReason(90), 'a turn that still runs is not let go on');
     await reloaded.flush(0);
-    assert.deepEqual(reloaded.calls.command, [{ command: 'checkpoint', args: h.w.cycle.name }],
+    assert.deepEqual(reloaded.calls.command, [{ command: 'checkpoint', args: rooted(reloaded, h.w.cycle.name) }],
       'the host runs it once the session is idle, whether or not the awaited turn ended in the gap');
     assert.deepEqual(reloaded.calls.abort, [], 'and no turn is aborted');
     await reloaded.emit('turn.complete', { turnId: 'T1', reason: 'answer' });
@@ -1049,7 +1054,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     await reloaded.emit('session.start', {});
     await reloaded.flush(COMPACT_RETRY_MS);
     assert.equal(reloaded.calls.compact.length, 1, 'no second compaction');
-    assert.deepEqual(reloaded.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(reloaded.calls.command.at(-1), { command: 'resume', args: rooted(reloaded, name) });
   });
 
   it('held events whose prompt the host refuses go with the next prompt, as its context', async () => {
@@ -1077,7 +1082,7 @@ describe('checkpoint-watch engine: a cycle that stops', () => {
     await runCheckpointTurn(h, name, { write: false });
     assert.equal(h.w.cycle, null);
     assert.equal(h.calls.compact.length, 0);
-    assert.ok(h.calls.log.some((line) => line.includes(`the checkpoint ${name}.md was not written`)));
+    assert.ok(h.calls.log.some((line) => line.includes(`the checkpoint ${name}.md was not written in /repo/docs/checkpoints`)));
   });
 
   it('a skipped compaction stops the cycle', async () => {
@@ -1122,10 +1127,10 @@ describe('checkpoint-watch engine: /checkpoint-now', () => {
     assert.match(out.text, new RegExp(name));
     await h.flush(0);
     assert.deepEqual(h.calls.abort, []);
-    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: name }]);
+    assert.deepEqual(h.calls.command, [{ command: 'checkpoint', args: rooted(h, name) }]);
     await runCheckpointTurn(h, name);
     assert.deepEqual(h.calls.compact, [{ instructions: COMPACT_INSTRUCTIONS }]);
-    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: name });
+    assert.deepEqual(h.calls.command.at(-1), { command: 'resume', args: rooted(h, name) });
     await h.emit('turn.start', { turnId: 'T4', text: `/resume ${name}` });
     await h.flush(0);
     assert.equal(h.w.cycle, null);
@@ -1229,6 +1234,8 @@ describe('checkpoint-watch engine: helpers', () => {
     h.files[`/outer/docs/checkpoints/${name}.md`] = '# Checkpoint\n\n## Session summary\nwork\n';
     await h.emit('turn.complete', { turnId: 'T3', reason: 'answer' });
     await h.flush(500);
+    assert.deepEqual(h.calls.command.map((c) => [c.command, c.args]),
+      [['checkpoint', `${name} --root "/outer"`], ['resume', `${name} --root "/outer"`]], 'the cycle names its folder');
     await h.emit('turn.start', { turnId: 'T4', text: `<command-name>/resume</command-name>\n<command-args>${name}</command-args>` });
     assert.equal(h.w.cycle, null, 'the cycle ran to the end');
     assert.match(h.files[`/outer/docs/checkpoints/${name}.md`], /## Held events/);

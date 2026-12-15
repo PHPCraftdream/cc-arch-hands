@@ -14,7 +14,7 @@ Write the live session state to one markdown file so a later session (or this on
 /checkpoint pre-refactor  # pre-refactor.md; re-running overwrites it
 ```
 
-Names are slugs (lowercase, hyphens, no spaces); `/resume pre-refactor` finds it.
+Names are slugs (lowercase, hyphens, no spaces); `/resume pre-refactor` finds it. An optional `--root "<path>"` after the name names the launch folder (see below); it is not part of the name.
 
 {{include:checkpoint-launch-folder}}
 

@@ -16,6 +16,8 @@ The other half of `/checkpoint`: load a snapshot, restore what is missing, keep 
 /resume 2026-06-19     # prefix match; ambiguous → ask
 ```
 
+An optional `--root "<path>"` names the launch folder (see below); it is not a name, so `/resume --root "<path>"` still means "no argument".
+
 {{include:checkpoint-launch-folder}}
 
 ## Behavior
