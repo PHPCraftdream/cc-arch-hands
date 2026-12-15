@@ -293,7 +293,7 @@ describe('release and generated-doc contracts', () => {
     assert.deepEqual(GUARD_COMMANDS, ['git -C "<root>" rev-parse --is-inside-work-tree']);
     assert.match(LAUNCH_FOLDER_FRAGMENT, /written, read and committed in the folder the harness was started in/);
     assert.match(LAUNCH_FOLDER_FRAGMENT, /not in the folder the work happens in, not in another or a nested repository/);
-    assert.match(LAUNCH_FOLDER_FRAGMENT, /never from the shell's current directory, and never `cd` for a checkpoint/);
+    assert.match(LAUNCH_FOLDER_FRAGMENT, /never take it from the shell's current directory, and never `cd` for a checkpoint/);
     assert.match(LAUNCH_FOLDER_FRAGMENT, /does not print `true` → the launch folder is not inside a Git work tree: refuse and stop/);
     assert.match(LAUNCH_FOLDER_FRAGMENT, /The checkpoint directory is `<root>\/docs\/checkpoints\/`/);
     assert.match(LAUNCH_FOLDER_FRAGMENT, /Never work around it/);
