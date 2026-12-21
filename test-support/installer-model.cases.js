@@ -10,6 +10,9 @@ import { writeModelCommands, removeModelCommands } from '../lib/commands.js';
 import { writeModelAgents, removeModelAgents } from '../lib/agents.js';
 import { symlinkOrSkip } from './symlink.js';
 
+// The older generations are opt-in; these cases cover the whole registry.
+const ALL = { oldModels: true };
+
 // ---------------------------------------------------------------------------
 // Fable model contract (fixed oracle, independent of manifest values)
 // ---------------------------------------------------------------------------
@@ -31,8 +34,8 @@ describe('Fable model contract', { concurrency: false }, () => {
   it('renders fixed command and agent frontmatter for top and previous Fable', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    writeModelCommands(null, scope);
-    writeModelAgents(null, scope);
+    writeModelCommands(null, scope, ALL);
+    writeModelAgents(null, scope, ALL);
 
     for (const [name, model, effort] of [
       ['fh', 'claude-fable-5-2', 'high'],
@@ -105,7 +108,7 @@ describe('writeModelCommands', { concurrency: false }, () => {
   it('empty dir installs all', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    const { written, skipped } = writeModelCommands(null, scope);
+    const { written, skipped } = writeModelCommands(null, scope, ALL);
 
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, []);
@@ -125,8 +128,8 @@ describe('writeModelCommands', { concurrency: false }, () => {
   it('re-run is idempotent', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    writeModelCommands(null, scope);
-    const { written, skipped } = writeModelCommands(null, scope);
+    writeModelCommands(null, scope, ALL);
+    const { written, skipped } = writeModelCommands(null, scope, ALL);
 
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, []);
@@ -146,7 +149,7 @@ describe('writeModelCommands', { concurrency: false }, () => {
     const foreignBody = 'someone else owns this';
     writeFileSync(foreignPath, foreignBody);
 
-    const { written, skipped } = writeModelCommands(null, scope);
+    const { written, skipped } = writeModelCommands(null, scope, ALL);
     assert.equal(written, AllModelCommands.length - 1);
     assert.deepEqual(skipped, ['o2x.md']);
 
@@ -163,7 +166,7 @@ describe('writeModelCommands', { concurrency: false }, () => {
     const legacyPath = join(cmdDir, 'o2h.md');
     writeFileSync(legacyPath, `---\ndescription: stale\n---\n\nold body\n${LegacyModelCommand}\n`);
 
-    const { skipped } = writeModelCommands(null, scope);
+    const { skipped } = writeModelCommands(null, scope, ALL);
     assert.deepEqual(skipped, []);
 
     const data = readFileSync(legacyPath, 'utf8');
@@ -184,7 +187,7 @@ describe('writeModelCommands', { concurrency: false }, () => {
     const orphanForeign = join(cmdDir, 'someone-else.md');
     writeFileSync(orphanForeign, 'not yours');
 
-    const { written, skipped, pruned } = writeModelCommands(null, scope);
+    const { written, skipped, pruned } = writeModelCommands(null, scope, ALL);
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, ['someone-else.md']);
     assert.equal(pruned, 2, 'mine + legacy orphans removed, foreign preserved');
@@ -203,7 +206,7 @@ describe('removeModelCommands', { concurrency: false }, () => {
   it('all mine are removed', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    writeModelCommands(null, scope);
+    writeModelCommands(null, scope, ALL);
 
     const { removed, skipped } = removeModelCommands(scope);
     assert.equal(removed, AllModelCommands.length);
@@ -280,8 +283,8 @@ describe('Haiku aliases', { concurrency: false }, () => {
   it('renders effort frontmatter for every Haiku variant', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    writeModelCommands(null, scope);
-    writeModelAgents(null, scope);
+    writeModelCommands(null, scope, ALL);
+    writeModelAgents(null, scope, ALL);
     const read = (kind, name) => readFileSync(join(dir, '.claude', kind, `${name}.md`), 'utf8');
     const has = (kind, name, ...frontmatter) => read(kind, name).includes(frontmatter.join(NL) + NL + '---');
     assert.ok(has('commands', 'hm', 'model: claude-haiku-5-5', 'effort: medium'));
@@ -298,7 +301,7 @@ describe('Haiku aliases', { concurrency: false }, () => {
     writeFileSync(join(commands, 'h.md'), `old body${NL}${SentinelModelCommand}${NL}`);
     writeFileSync(join(commands, 'h45.md'), `old body${NL}${SentinelModelCommand}${NL}`);
     writeFileSync(join(commands, 'h2.md'), 'foreign command' + NL);
-    const result = writeModelCommands(null, scope);
+    const result = writeModelCommands(null, scope, ALL);
     assert.equal(existsSync(join(commands, 'h.md')), false);
     assert.equal(existsSync(join(commands, 'h45.md')), false);
     assert.equal(readFileSync(join(commands, 'h2.md'), 'utf8'), 'foreign command' + NL);
@@ -314,7 +317,7 @@ describe('writeModelAgents', { concurrency: false }, () => {
   it('empty dir installs all without an a-prefix', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    const { written, skipped } = writeModelAgents(null, scope);
+    const { written, skipped } = writeModelAgents(null, scope, ALL);
 
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, []);
@@ -341,7 +344,7 @@ describe('writeModelAgents', { concurrency: false }, () => {
     const foreignBody = "someone else's agent";
     writeFileSync(foreignPath, foreignBody);
 
-    const { written, skipped } = writeModelAgents(null, scope);
+    const { written, skipped } = writeModelAgents(null, scope, ALL);
     assert.equal(written, AllModelCommands.length - 1);
     assert.deepEqual(skipped, ['o2h.md']);
     assert.equal(readFileSync(foreignPath, 'utf8'), foreignBody);
@@ -360,7 +363,7 @@ describe('writeModelAgents', { concurrency: false }, () => {
     const orphanForeign = join(agentsDir, 'someone-else.md');
     writeFileSync(orphanForeign, 'not yours');
 
-    const { written, skipped, pruned } = writeModelAgents(null, scope);
+    const { written, skipped, pruned } = writeModelAgents(null, scope, ALL);
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, ['someone-else.md']);
     assert.equal(pruned, 2, 'mine + legacy orphans removed, foreign preserved');
@@ -383,7 +386,7 @@ describe('writeModelAgents', { concurrency: false }, () => {
     const crushLegacyPath = join(agentsDir, 'ao2m.md');
     writeFileSync(crushLegacyPath, `old crush body\n${LegacyModelAgent}\n`);
 
-    const { written, skipped, pruned } = writeModelAgents(null, scope);
+    const { written, skipped, pruned } = writeModelAgents(null, scope, ALL);
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, []);
     assert.equal(pruned, 2, 'both a-prefixed files swept');
@@ -407,7 +410,7 @@ describe('removeModelAgents', { concurrency: false }, () => {
   it('all mine are removed', () => {
     const dir = tmpDir();
     const scope = new Scope({ cwd: dir });
-    writeModelAgents(null, scope);
+    writeModelAgents(null, scope, ALL);
 
     const { removed, skipped } = removeModelAgents(scope);
     assert.equal(removed, AllModelCommands.length);

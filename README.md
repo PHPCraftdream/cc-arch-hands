@@ -20,8 +20,10 @@ statusLine commands, or diagnostics, copied into `~/.claude/cah-bin/` at
 install time.
 
 The artifacts:
-- **per-model slash-commands** (<!--gen:count:model-commands-->67<!--/gen-->) under `~/.claude/commands/`,
-- **per-model sub-agents** (<!--gen:count:model-commands-->67<!--/gen-->) under `~/.claude/agents/`,
+- **per-model slash-commands** (<!--gen:count:model-commands-->77<!--/gen-->) under `~/.claude/commands/`,
+- **per-model sub-agents** (<!--gen:count:model-commands-->77<!--/gen-->) under `~/.claude/agents/`,
+  — by default only those of the newest Fable, Opus, Sonnet and Haiku (20 of
+  each); the older generations come with [`--old-models`](#older-model-generations),
 - **skills** (17) under `~/.claude/skills/`,
 - **companion bins** under `~/.claude/cah-bin/` (since 0.4.0).
 
@@ -98,7 +100,7 @@ Claude Code's own `used_percentage` formula. Without this, raw
 `input_tokens` after the first turn is ~1 token (everything else is
 served from the prompt cache) and a naive percentage would always read 0%.
 
-### 1. Per-model slash-commands (<!--gen:count:model-commands-->67<!--/gen-->)
+### 1. Per-model slash-commands (<!--gen:count:model-commands-->77<!--/gen-->)
 
 Part of the default install. To manage only the commands, use `--commands`,
 or select them as a class via `--only commands` (also combinable, e.g.
@@ -110,12 +112,42 @@ npx cc-arch-hands reinstall --commands
 npx cc-arch-hands uninstall --commands
 ```
 
+#### Older model generations
+
+**Only the newest model of each family is installed** (`/f*`, `/o*`, `/s*`,
+`/h*`). The older generations (`/f1*`, `/o1*`, `/s1*`, `/h1*` and further
+back) are added by `--old-models`, for commands and agents alike:
+
+```bash
+npx cc-arch-hands install --old-models   # newest and older models
+npx cc-arch-hands replace-old off        # keep installed older ones on later installs
+npx cc-arch-hands replace-old on         # default: a plain install removes them
+npx cc-arch-hands replace-old status
+```
+
+The setting is `replaceOldModels` in `~/.claude/cah.json` (per user, for
+every scope; other keys of the file are kept).
+
+| Setting | plain `install` / `reinstall` | with `--old-models` |
+|---|---|---|
+| `on` (default) | newest only; removes older ones `cah` wrote | adds the older ones until the next plain install |
+| `off` | newest, plus older ones where some are already installed | adds the older ones, and later installs keep them |
+
+It is decided per directory (commands and agents apart, each ccgp profile by
+itself). Files that are not `cah`'s own are never touched, `uninstall` removes
+every generation under either setting, and `cah doctor` counts an older model
+as missing only where some older ones are installed.
+
+**Upgrading from 0.20 or earlier:** run `cah replace-old off` before the first
+`cah install` if you use the older commands. Their names have also shifted:
+`/o1*` is now Opus 5.5 (it was Opus 5), `/s1*` Sonnet 5.5 (it was Sonnet 5).
+
 A short slash-command for every supported `{model, effort}` pair. The
 command name encodes model letter + version + effort suffix:
 
 ```
 /oh   run this turn on Opus (top) at high effort
-/o2x  run this turn on Opus 4.8 (2 releases behind top) at xhigh effort
+/o2x  run this turn on Opus 5 (2 releases behind top) at xhigh effort
 /sm   Sonnet (top), medium effort
 /fxx  Fable 5.2, max effort
 /hm   Haiku 5.5 (top), medium effort
@@ -138,7 +170,7 @@ Whatever you type after the command becomes the prompt for that turn.
 > model instead of the requested one. The `cah-stamp` line `/clock` installs
 > shows the model that actually served each turn.
 
-### 2. Per-model sub-agents (<!--gen:count:model-commands-->67<!--/gen-->)
+### 2. Per-model sub-agents (<!--gen:count:model-commands-->77<!--/gen-->)
 
 The same supported effort matrix as the commands — but as **delegated sub-agents** instead of inline commands. Use them to hand a self-contained task to a fresh
 context window on a chosen model/effort; the agent runs autonomously and
@@ -166,7 +198,7 @@ you don't care about pinning an exact version.
 
 **Opus, Fable, and Sonnet use "releases behind top" numbering, not a
 version number.** `o1*` is whichever Opus was top before the current one,
-`o2*` the one before that, and so on — so `o1x` today means Opus 5, but
+`o2*` the one before that, and so on — so `o1x` today means Opus 5.5, but
 after the next Opus release `o1x` will mean today's `ox` (the model, not
 the number, shifts). Fable, Sonnet and Haiku follow the same convention:
 `f1*` is whichever Fable was top before the current one, `s1*` whichever
@@ -180,15 +212,17 @@ Sonnet was, `h1*` whichever Haiku was.
 | **Fable** (top, 1M) | `claude-fable-5-2` | `/fl` | `/fm` | `/fh` | `/fx` | `/fxx` |
 | Fable 5.1 (1M) | `claude-fable-5-1` | `/f1l` | `/f1m` | `/f1h` | `/f1x` | `/f1xx` |
 | Fable 5 (1M) | `claude-fable-5` | `/f2l` | `/f2m` | `/f2h` | `/f2x` | `/f2xx` |
-| **Opus** (top, 1M) | `claude-opus-5-5` | `/ol` | `/om` | `/oh` | `/ox` | `/oxx` |
-| Opus 5 (1M) | `claude-opus-5` | `/o1l` | `/o1m` | `/o1h` | `/o1x` | `/o1xx` |
-| Opus 4.8 (1M) | `claude-opus-4-8` | `/o2l` | `/o2m` | `/o2h` | `/o2x` | `/o2xx` |
-| Opus 4.7 (1M) | `claude-opus-4-7` | `/o3l` | `/o3m` | `/o3h` | `/o3x` | `/o3xx` |
-| Opus 4.6 (1M) | `claude-opus-4-6` | `/o4l` | `/o4m` | `/o4h` | `/o4x` | `/o4xx` |
-| **Sonnet** (top, 1M) | `claude-sonnet-5-5` | `/sl` | `/sm` | `/sh` | `/sx` | `/sxx` |
-| Sonnet 5 (1M) | `claude-sonnet-5` | `/s1l` | `/s1m` | `/s1h` | `/s1x` | `/s1xx` |
-| Sonnet 4.6 (200k) | `claude-sonnet-4-6` | `/s2l` | `/s2m` | `/s2h` | — | `/s2xx` |
-| Sonnet 4.5 (200k) | `claude-sonnet-4-5` | `/s3l` | `/s3m` | `/s3h` | — | — |
+| **Opus** (top, 1M) | `claude-opus-5-6` | `/ol` | `/om` | `/oh` | `/ox` | `/oxx` |
+| Opus 5.5 (1M) | `claude-opus-5-5` | `/o1l` | `/o1m` | `/o1h` | `/o1x` | `/o1xx` |
+| Opus 5 (1M) | `claude-opus-5` | `/o2l` | `/o2m` | `/o2h` | `/o2x` | `/o2xx` |
+| Opus 4.8 (1M) | `claude-opus-4-8` | `/o3l` | `/o3m` | `/o3h` | `/o3x` | `/o3xx` |
+| Opus 4.7 (1M) | `claude-opus-4-7` | `/o4l` | `/o4m` | `/o4h` | `/o4x` | `/o4xx` |
+| Opus 4.6 (1M) | `claude-opus-4-6` | `/o5l` | `/o5m` | `/o5h` | `/o5x` | `/o5xx` |
+| **Sonnet** (top, 1M) | `claude-sonnet-5-6` | `/sl` | `/sm` | `/sh` | `/sx` | `/sxx` |
+| Sonnet 5.5 (1M) | `claude-sonnet-5-5` | `/s1l` | `/s1m` | `/s1h` | `/s1x` | `/s1xx` |
+| Sonnet 5 (1M) | `claude-sonnet-5` | `/s2l` | `/s2m` | `/s2h` | `/s2x` | `/s2xx` |
+| Sonnet 4.6 (200k) | `claude-sonnet-4-6` | `/s3l` | `/s3m` | `/s3h` | — | `/s3xx` |
+| Sonnet 4.5 (200k) | `claude-sonnet-4-5` | `/s4l` | `/s4m` | `/s4h` | — | — |
 | **Haiku** (top, 1M) | `claude-haiku-5-5` | `/hl` | `/hm` | `/hh` | `/hx` | `/hxx` |
 | Haiku 4.5 (200k) | `claude-haiku-4-5` | `/h1l` | `/h1m` | `/h1h` | `/h1x` | `/h1xx` |
 <!--/gen:table:model-commands-->
@@ -198,7 +232,7 @@ slash-command body; `oh` (no prefix) is the agent invoked by the `Agent`
 tool with `subagent_type: "oh"`. The two live in separate lookup tables
 inside Claude Code, so identical names do not collide.
 
-<!--gen:count:model-commands-->67<!--/gen--> commands, <!--gen:count:model-commands-->67<!--/gen--> agents — one line per row-cell in
+<!--gen:count:model-commands-->77<!--/gen--> commands, <!--gen:count:model-commands-->77<!--/gen--> agents — one line per row-cell in
 [`lib/manifest.js`](lib/manifest.js).
 
 ### 3. Optional Codex custom agents (<!--gen:count:codex-agents-->65<!--/gen-->)
@@ -660,6 +694,11 @@ reload of the mod, was checked on 2.1.322; a host without it still runs the cycl
 (`on --commit`) the mode `commit`. It refuses a folder outside a Git repository
 and is never global.
 
+Every checkpoint of the cycle lives in the launch folder, the folder the
+session started in: the mod takes it from Claude Code, passes it as
+`/checkpoint <name> --root "<folder>"` and `/resume <name> --root "<folder>"`,
+and looks and commits only there, wherever a shell `cd` has moved.
+
 Once the main loop's context reaches 90% (checked after each of its tool calls
 and at the end of each answer) the mod:
 
@@ -855,8 +894,8 @@ may keep the hooks it loaded at start: if `/hooks` does not list them, restart i
 
 | Artifact | Count | Destination |
 |---|---|---|
-| Slash-commands | <!--gen:count:model-commands-->67<!--/gen--> | `<scope>/.claude/commands/<name>.md` (default install; `--commands` selects them alone) |
-| Sub-agents | <!--gen:count:model-commands-->67<!--/gen--> | `<scope>/.claude/agents/<name>.md` |
+| Slash-commands | 20 (<!--gen:count:model-commands-->77<!--/gen--> with `--old-models`) | `<scope>/.claude/commands/<name>.md` (default install; `--commands` selects them alone) |
+| Sub-agents | 20 (<!--gen:count:model-commands-->77<!--/gen--> with `--old-models`) | `<scope>/.claude/agents/<name>.md` |
 | Skills | 17 | `<scope>/.claude/skills/<name>/` |
 | Codex custom agents | <!--gen:count:codex-agents-->65<!--/gen--> | `<scope>/.codex/agents/<name>.toml` (only with `--codex-agents`) |
 | Codex skills | <!--gen:count:codex-skills-->4<!--/gen--> | `<scope>/.codex/skills/<name>/` (only with `--codex-skills`) |
@@ -925,6 +964,8 @@ npx cc-arch-hands install                          # global (default): ~/.claude
 npx cc-arch-hands install --local                  # local: <cwd>/.claude/... (must already exist); bins still go global
 npx cc-arch-hands install --cwd /path/to/project   # local at a specific path; bins still go global
 npx cc-arch-hands install --commands               # install only the per-model slash-commands
+npx cc-arch-hands install --old-models             # default set, plus the older model generations
+npx cc-arch-hands replace-old off                  # later installs keep the older ones (on: remove them)
 npx cc-arch-hands install --codex-agents           # optional: install only Codex agents into ~/.codex/agents
 npx cc-arch-hands install --codex-skills           # optional: install Codex skills into ~/.codex/skills
 npx cc-arch-hands install --omp-agents             # optional: global OMP agents + agent-tag rule
@@ -1103,7 +1144,9 @@ cc-arch-hands/
 ├── bin/cah-nobg.js              # PreToolUse Bash hook bin: deny a command that detaches a job
 ├── lib/
 │   ├── cli.js                   # dispatch, arg parsing (node:util parseArgs), --only resolver
-│   ├── manifest.js              # AllModelCommands (67 definitions), AllCodexAgents (65), AllSkills (17), SkillDeps, SkillSkillDeps
+│   ├── old-models.js            # which generations a directory gets; `replaceOldModels` in ~/.claude/cah.json
+│   ├── cli-replace-old.js       # `cah replace-old on|off|status`
+│   ├── manifest.js              # AllModelCommands (77 definitions), AllCodexAgents (65), AllSkills (17), SkillDeps, SkillSkillDeps
 │   ├── codex-model-specs.js     # generated by `npm run sync:codex`: Codex context windows + accepted efforts
 │   ├── cli-info.js              # `cah version` and `cah models --json`
 │   ├── sentinel.js              # new + legacy markers, ownership classifier
@@ -1171,8 +1214,8 @@ cc-arch-hands/
 └── package.json
 ```
 
-The <!--gen:count:model-commands-->67<!--/gen--> model definitions render
-<!--gen:count:model-bodies-->134<!--/gen--> command+agent bodies, which are
+The <!--gen:count:model-commands-->77<!--/gen--> model definitions render
+<!--gen:count:model-bodies-->154<!--/gen--> command+agent bodies, which are
 **rendered parametrically** at install time from `AllModelCommands`, not stored
 as nearly-identical files. Adding a new `{model, effort}` pair = one object in
 `lib/manifest.js`.

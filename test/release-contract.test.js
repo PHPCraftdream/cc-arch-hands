@@ -404,3 +404,13 @@ describe('release and generated-doc contracts', () => {
     assert.match(readme, /uninstall --only bins.*shared bins globally/);
   });
 });
+
+describe('settings skills and the launch folder', () => {
+  const root = new URL('../templates/skills/', import.meta.url);
+  it('define <cwd> as the launch folder, never where a shell has moved', () => {
+    for (const name of ['checkpoint-watch', 'ccheckpoint-watch', 'checkpoint-idle', 'ccheckpoint-idle', 'nobg', 'rewake', 'clock']) {
+      const body = readFileSync(new URL(`${name}/SKILL.md`, root), 'utf8');
+      assert.match(body, /`<cwd>` is the launch folder: the working directory the harness reports for the session, never a shell's current directory after a `cd`/, name);
+    }
+  });
+});

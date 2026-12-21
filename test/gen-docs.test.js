@@ -58,13 +58,13 @@ describe('gen-docs --check', () => {
   });
 
   it('keeps the current narrative counts tied to the fixed registry oracle', () => {
-    assert.equal(AllModelCommands.length, 67);
-    assert.equal(AllModelCommands.length * 2, 134);
+    assert.equal(AllModelCommands.length, 77);
+    assert.equal(AllModelCommands.length * 2, 154);
     assert.equal(AllCodexAgents.length, 65);
     assert.deepEqual(AllCodexSkills, ['cli-run', 'checkpoint', 'ccheckpoint', 'resume']);
 
-    assert.match(README, /<!--gen:count:model-commands-->67<!--\/gen-->/);
-    assert.match(README, /<!--gen:count:model-bodies-->134<!--\/gen--> command\+agent bodies/);
+    assert.match(README, /<!--gen:count:model-commands-->77<!--\/gen-->/);
+    assert.match(README, /<!--gen:count:model-bodies-->154<!--\/gen--> command\+agent bodies/);
     assert.match(README, /<!--gen:count:codex-agents-->65<!--\/gen-->/);
     assert.match(README, /<!--gen:count:codex-skills-->4<!--\/gen-->/);
     assert.match(
@@ -72,7 +72,7 @@ describe('gen-docs --check', () => {
       /AllCodexAgents \(65\)/,
       'README layout annotation must use the manifest Codex-agent count',
     );
-    assert.match(CLAUDE, /67 current Claude model definitions[\s\S]*134 installed bodies total/);
+    assert.match(CLAUDE, /77 current Claude model definitions[\s\S]*154 installed bodies total/);
     assert.match(CLAUDE, /current `AllCodexAgents` registry contains 65 optional Codex agents/);
 
     for (const stale of [

@@ -7,14 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-21
+
+Upgrading: a plain `cah install` now writes 20 commands and 20 agents and removes the older ones a previous version installed. To keep them, run `cah replace-old off` **before** installing; to get them again, `cah install --old-models`. The names have shifted: `o1*` was Opus 5 and is now Opus 5.5, `s1*` was Sonnet 5 and is now Sonnet 5.5.
+
+### Added
+
+- `cah install --old-models` (and `reinstall --old-models`): install the older model generations next to the newest, in every ccgp profile too.
+- `cah replace-old on|off|status`: whether a plain install removes older commands and agents (`on`, the default) or keeps and refreshes the ones already installed (`off`, `reinstall` included). Stored as `replaceOldModels` in `~/.claude/cah.json`; other keys of the file are kept, and an invalid file stops a run that writes commands or agents before it changes anything.
+- `cah doctor` does not count older models that were never installed as missing.
+
 ### Changed
 
+- **Breaking: Claude Opus 5.6 and Claude Sonnet 5.6 are the new top Opus and Sonnet.** `ol`…`oxx` and `sl`…`sxx` now target `claude-opus-5-6` and `claude-sonnet-5-6`. Every older tier shifts back one slot without dropping a generation: `o1*` is Opus 5.5, `o2*` Opus 5, `o3*` Opus 4.8, `o4*` Opus 4.7, the new `o5*` Opus 4.6; `s1*` is Sonnet 5.5, `s2*` Sonnet 5, `s3*` Sonnet 4.6, the new `s4*` Sonnet 4.5. 77 model definitions, 154 command+agent bodies.
+- **Breaking: only the newest model of each family is installed by default.** The older commands and agents (`f1*`, `o1*`, `s1*`, `h1*` and further back) come with `cah install --old-models`; a plain install removes the ones an earlier version wrote.
 - Checkpoints are made, read, listed, pruned and committed only in the launch folder, the folder the harness was started in, in every harness (Claude, Codex, OpenCode, OMP). This replaces the main-folder rule of 0.19.0: a checkpoint never goes to the folder the work happens in, a nested or another repository, the parent repository of a linked worktree or a folder a shell has moved to with `cd`; a session started in a linked worktree keeps its checkpoints there. The shared text is `templates/shared/checkpoint-launch-folder.md` (the old `checkpoint-main-worktree.md` is gone), the check is `git -C "<root>" rev-parse --is-inside-work-tree`, the commit commands use a path relative to the launch folder, and the commit helper `commit-checkpoint.mjs` takes `--name <file>.md [--root <launch-folder>]` (without `--root` it works in its own directory). The fallback into a worktree and the "confined to its worktree" paths are gone.
 
 ### Fixed
 
-- The checkpoint-watch cycle (`/ccheckpoint-now`, the 90% cycle and the silence cycle) stopped with "the checkpoint … was not written" when the file existed: the mod looked for it in the repository of the shell's current directory, while `/checkpoint` had written it into another repository (a nested repository inside the launch folder, or the folder above it). The mod now takes the folder from `$.session.root()`, the folder the session started in, which a shell `cd` does not move (a host without it: `$.session.cwd()`), looks for the file only there and commits there.
-- The same stop remained after that fix when the agent wrote the checkpoint elsewhere: Claude Code moves the "Primary working directory" of the environment after a shell `cd`, so the agent took a nested repository for the launch folder while the mod looked in the folder the session started in. The cycle now names its folder: it runs `/checkpoint <name> --root "<folder>"` and `/resume <name> --root "<folder>"`, and the checkpoint and resume skills take `<root>` from `--root` first (the shared rule says the launch folder is where the session began, not where the environment directory has moved). The "was not written" message names the folder it searched.
+- The checkpoint-watch cycle (`/ccheckpoint-now`, the 90% cycle and the silence cycle) stopped with "the checkpoint … was not written" although the file existed, when the session had moved into another repository with a shell `cd` (a nested repository inside the launch folder, or the folder above it): the mod looked in the repository of the shell's current directory, and the agent followed the "Primary working directory", which Claude Code moves after a `cd`. The mod now takes the folder the session started in from `$.session.root()` (a host without it: `$.session.cwd()`), names it to the agent as `/checkpoint <name> --root "<folder>"` and `/resume <name> --root "<folder>"`, and looks and commits only there; the checkpoint and resume skills take `<root>` from `--root` first. The "was not written" message names the folder it searched.
+- The settings skills (`/checkpoint-watch`, `/checkpoint-idle`, their commit variants, `/nobg`, `/rewake`, `/clock`) define `<cwd>` as the launch folder, so a shell `cd` no longer sends the setting into another project.
 
 ## [0.20.0] - 2026-12-12
 

@@ -530,7 +530,7 @@ describe('strict scope', { concurrency: false }, () => {
     mkdirSync(join(dir, '.claude'));
     const scope = new Scope({ strict: true, cwd: dir });
 
-    const { written, skipped } = writeModelCommands(null, scope);
+    const { written, skipped } = writeModelCommands(null, scope, { oldModels: true });
     assert.equal(written, AllModelCommands.length);
     assert.deepEqual(skipped, []);
   });

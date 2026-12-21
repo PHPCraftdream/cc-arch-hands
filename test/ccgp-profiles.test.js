@@ -113,6 +113,32 @@ describe('ccgp profile install', () => {
     assert.equal(readFileSync(join(work, 'skills', 'mine', 'SKILL.md'), 'utf8'), 'user skill\n', 'foreign files survive');
   });
 
+  it('every profile gets the older models on request, and reinstall keeps those only a profile has', (t) => {
+    const dir = sandbox(t);
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const ccgpHome = join(dir, 'ccgp');
+    const work = profile(ccgpHome, 'work');
+    const run = (...args) => {
+      const result = callCli(home, ccgpHome, dir, ...args);
+      assert.equal(result.status, 0, result.stderr);
+    };
+    const older = join(work, 'commands', 'o1h.md');
+
+    run('install', '--only', 'commands', '--old-models');
+    assert.ok(existsSync(older));
+    run('install', '--only', 'commands');
+    assert.equal(existsSync(older), false);
+
+    run('install', '--only', 'commands', '--old-models');
+    run('replace-old', 'off');
+    rmSync(join(home, '.claude', 'commands'), { recursive: true });
+    run('reinstall', '--only', 'commands');
+    assert.ok(existsSync(older));
+    assert.equal(existsSync(join(home, '.claude', 'commands', 'o1h.md')), false,
+      'a dir that had no older models does not get them from another');
+  });
+
   it('doctor checks every profile too, and a skill with a missing owned file is not healthy', (t) => {
     const dir = sandbox(t);
     const home = join(dir, 'home');

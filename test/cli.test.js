@@ -709,7 +709,7 @@ describe('run install/uninstall --commands', () => {
 
   it('writes the per-model slash-commands under <HOME>/.claude/commands and removes them', () => {
     inHome((home) => {
-      assert.equal(run(['install', '--commands']), 0);
+      assert.equal(run(['install', '--commands', '--old-models']), 0);
       assert.ok(existsSync(join(home, '.claude', 'commands', 'oh.md')));
 
       const out = captureStdout(() => run(['list', '--json']));
