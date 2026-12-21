@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AllCodexAgents } from '../lib/manifest.js';
+import { AllCodexAgents, isOlderModel } from '../lib/manifest.js';
 import { OPENCODE_ENV, cliCaller, tempDir } from '../test-support/cli-sandbox.js';
 
 const { call, ok } = cliCaller(OPENCODE_ENV);
@@ -133,7 +133,9 @@ describe('OpenCode CLI integration', () => {
     const optionalRows = localRows.filter((row) => row.kind.startsWith('opencode'));
     assert.equal(optionalRows.length, OC_ROW_TOTAL);
     assert.ok(optionalRows.every((row) => row.state === 'missing'));
-    const defaultRows = localRows.filter((row) => ['command', 'agent', 'skill', 'bin'].includes(row.kind));
+    // Older model generations are opt-in, so doctor does not count absent ones.
+    const defaultRows = localRows.filter((row) => ['command', 'agent', 'skill', 'bin'].includes(row.kind)
+      && !(['command', 'agent'].includes(row.kind) && isOlderModel(row)));
     const doctor = call(home, {}, 'doctor', '--local', '--cwd', project);
     assert.equal(doctor.status, 1);
     assert.equal(doctor.stderr, '');
