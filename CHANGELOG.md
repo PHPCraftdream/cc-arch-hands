@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `/clock` skill only runs `cah clock`; the agent no longer edits `settings.json` itself. Two behaviours change: the global scope also covers every ccgp profile and a `CLAUDE_CONFIG_DIR`, and `/clock --off` clears only the global scope (it used to clear the project too); use `/clock --off --here` for the project.
 
+### Fixed
+
+- `cah nobg`, `cah rewake`, `cah probe statusline`, `/clock` and the removal of the old checkpoint-watch hook did not recognise their own entries once `settings.json` had lost the `cah-sentinel` and `cah-name` keys: `status` said they were off, `off` removed nothing, and another `on` added a second copy of the hook. An entry with neither key now counts as ours when its command only runs our bin from a `cah-bin/bin` folder; a command with anything added to it stays the user's. Missing keys alone do not make an entry outdated, and `on` replaces doubled hooks with one.
+
 ## [0.21.0] - 2026-12-21
 
 Upgrading: a plain `cah install` now writes 20 commands and 20 agents and removes the older ones a previous version installed. To keep them, run `cah replace-old off` **before** installing; to get them again, `cah install --old-models`. The names have shifted: `o1*` was Opus 5 and is now Opus 5.5, `s1*` was Sonnet 5 and is now Sonnet 5.5.

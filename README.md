@@ -822,7 +822,7 @@ pattern (`start)`), a function definition, a relative script (`./bin/start`), an
 (`MODE="batch" x`), a variable (`$batch`) or an argument (`echo start`). Anything the bin cannot read allows the call.
 
 Global by default (`~/.claude/settings.json` plus every ccgp profile); `--local`/`--cwd` (`/nobg --here`) target one
-project. Only the sentinel-tagged hook (`cah-hook:v1`, `cah-name: nobg`) is added or removed, under the shared
+project. Only our own hook (tagged `cah-hook:v1`, `cah-name: nobg`, or running `cah-nobg` from `cah-bin`) is added or removed, under the shared
 settings lock. It runs for subagents too; a running session may keep the hooks it loaded at start.
 
 ### Research dumps (`/research`)
@@ -888,7 +888,7 @@ shows where the hooks are enabled and the last events, including the error type 
 The default target is `~/.claude/settings.json` plus the `settings.json` of every ccgp profile, so profiles get the
 hooks at once instead of only at their next start (when ccgp copies `settings.json`); `--local`/`--cwd`
 (`/rewake --here`) target one project.
-Only our sentinel-tagged hooks (`cah-hook:v1`, `cah-name: rewake`) are added or removed, under the shared
+Only our own hooks (tagged `cah-hook:v1`, `cah-name: rewake`, or running `cah-rewake` from `cah-bin`) are added or removed, under the shared
 settings lock, and a `settings.json` that changed meanwhile is never overwritten. A session that is already running
 may keep the hooks it loaded at start: if `/hooks` does not list them, restart it.
 
@@ -1207,6 +1207,7 @@ cc-arch-hands/
 │   ├── binstall.test.js         # bin-copy / prune / sentinel / resolveBinDir tests
 │   ├── clock.test.js            # cah-status bin tests
 │   ├── clock-settings.test.js   # `cah clock` settings wiring
+│   ├── unmarked-entries.test.js # our settings entries are recognised without their marker keys
 │   ├── stamp.test.js            # cah-stamp bin tests (incl. throttle, rate_limits cache)
 │   ├── transcript-stats.test.js # transcript-stats helper unit tests (incl. makeBar)
 │   ├── checkpoint-hint.test.js  # cah-checkpoint-hint bin tests
