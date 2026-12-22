@@ -46,9 +46,8 @@ Claude Code through other providers (Codex, z.ai, …) and as separate Claude Co
   (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux).
   Ownership rules are the same as in `~/.claude/`: foreign files are never touched. ccgp's own copy at the next
   start stays compatible: it re-copies the same files and prunes only what it copied. The companion bins stay in
-  the one shared `~/.claude/cah-bin/`, which profiles call by absolute path, and `settings.json` (the `/clock`
-  statusLine and hooks) still reaches a profile through ccgp's copy at its next start; `/rewake` (`cah rewake on`) writes its hooks into
-  every profile's `settings.json` at once. Project-local installs
+  the one shared `~/.claude/cah-bin/`, which profiles call by absolute path, and `/clock`, `/rewake` and
+  `/nobg` (`cah clock on`, `cah rewake on`, `cah nobg on`) write every profile's `settings.json` at once. Project-local installs
   (`--local`, `--cwd`) do not touch ccgp profiles. A global `cah doctor` checks every profile too. A
   `CLAUDE_CONFIG_DIR` under your home dir that is neither `~/.claude` nor a ccgp profile is covered the same way.
 - **The context gauge follows ccgp's model mapping.** In a ccgp session the statusLine and chat stamps show the
@@ -595,7 +594,7 @@ Reusable capability packs Claude Code loads on demand. Each is invoked as
 
 | Skill | Purpose |
 |---|---|
-| `/clock` | Per-scope Claude Code statusLine showing `<model> [effort] · X% (Nk/Mk)` at the bottom of the terminal, plus a Stop+PostToolUse hook that emits an `HH:MM:SS · <model> · X%` line as a `systemMessage` once per assistant turn (per-message dedup) for a timestamped chat audit trail. statusLine refreshes every 60 s and on every turn boundary. Does not consume LLM context. Usage: `/clock` (global), `/clock --here` (project-local), `/clock --off`, `/clock --status`. |
+| `/clock` | Per-scope Claude Code statusLine showing `<model> [effort] · X% (Nk/Mk)` at the bottom of the terminal, plus a Stop+PostToolUse hook that emits an `HH:MM:SS · <model> · X%` line as a `systemMessage` once per assistant turn (per-message dedup) for a timestamped chat audit trail. statusLine refreshes every 60 s and on every turn boundary. Does not consume LLM context. The work is done by `cah clock on\|off\|status`. Usage: `/clock` (global, plus every ccgp profile), `/clock --here` (project-local), `/clock --off`, `/clock --status` (each with `--here` for the project). |
 
 #### Workspace HUD in detail
 
@@ -614,8 +613,14 @@ Reusable capability packs Claude Code loads on demand. Each is invoked as
   and does not add any tokens to the LLM context.
 
 Both pieces are installed together by `/clock`, removed together by `/clock --off`,
-and reported together by `/clock --status`. Foreign entries in either surface are
-never touched.
+and reported together by `/clock --status`; the skill only runs `cah clock on`, `off` or
+`status`. The default covers `~/.claude/settings.json` and every ccgp profile, `--here`
+(`--cwd PATH`, `--local`) one project; `off` clears only the place it is pointed at. Foreign
+hooks are never touched. When `statusLine` belongs to another tool, `cah clock on` writes
+nothing to that file and exits 1; `cah clock on --force` replaces it and prints the old entry,
+so you can put it back. While `cah probe statusline` is running in a file, `on` and `off`
+refuse it until `cah probe statusline stop`. `CAH_STATUSLINE_REFRESH_MS=<ms>` in the environment
+of `cah clock on` sets another refresh interval (at least 5 s).
 
 #### Session memory in detail
 
@@ -1050,6 +1055,11 @@ npx cc-arch-hands probe statusline stop            # restore + print captured en
 npx cc-arch-hands probe statusline status          # is the probe armed?
 
 npx cc-arch-hands rewake on                         # wake sessions an API error cut off (global + ccgp profiles)
+npx cc-arch-hands clock on                          # statusLine + chat stamps (global + ccgp profiles)
+npx cc-arch-hands clock on --force                  # replace another tool's statusLine (the old one is printed)
+npx cc-arch-hands clock on --cwd .                  # only this project
+npx cc-arch-hands clock status                      # what is on, and where
+npx cc-arch-hands clock off                         # remove our statusLine and hooks only
 npx cc-arch-hands nobg on                           # deny detached shell jobs (global + ccgp profiles)
 npx cc-arch-hands nobg on --cwd .                   # only this project
 npx cc-arch-hands nobg status                       # where it is on
@@ -1162,7 +1172,8 @@ cc-arch-hands/
 │   ├── settings-file.js         # read, render and lock-edit one settings.json (keeps indent and line ends)
 │   ├── sentinel-hooks.js        # add/update/remove a sentinel-tagged hook set in a settings.json (lock + CAS)
 │   ├── nobg.js                  # the cah-nobg PreToolUse hook in a settings.json
-│   ├── cli-hook-command.js      # shared body of `cah nobg` and `cah rewake`
+│   ├── cli-hook-command.js      # shared body of `cah nobg`, `cah rewake` and `cah clock`
+│   ├── clock.js, cli-clock.js   # `cah clock on|off|status`: statusLine + stamp hooks in one write
 │   ├── cli-nobg.js              # `cah nobg on|off|status` (global + ccgp profiles, or one project)
 │   ├── transcript-stats.js      # shared: stats, formatStatusLine, makeBar, reset formatters
 │   ├── leaf-installer.js        # flat-directory installer shared by the single-file artefacts below and the Codex/OMP/OpenCode agents
@@ -1195,6 +1206,7 @@ cc-arch-hands/
 │   ├── cli.test.js              # CLI layer tests (scope, parseOnly, resolveDeps, --only subset)
 │   ├── binstall.test.js         # bin-copy / prune / sentinel / resolveBinDir tests
 │   ├── clock.test.js            # cah-status bin tests
+│   ├── clock-settings.test.js   # `cah clock` settings wiring
 │   ├── stamp.test.js            # cah-stamp bin tests (incl. throttle, rate_limits cache)
 │   ├── transcript-stats.test.js # transcript-stats helper unit tests (incl. makeBar)
 │   ├── checkpoint-hint.test.js  # cah-checkpoint-hint bin tests

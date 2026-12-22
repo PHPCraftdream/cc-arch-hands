@@ -1,13 +1,8 @@
-// Contract tests for the instructions the clock SKILL.md publishes to LLM
-// agents (checkpoint-watch only runs `cah checkpoint-watch`, which edits the
-// settings itself). The skill file is prose, so these tests pin the
-// *published text* to the library's guarantees (extract the literal command
-// lines, compare the documented unsafe-character list with the library's
-// UNSAFE_SHELL_CHARS) and exercise a faithful transcription of the published
-// "Atomic write only — with a concurrent-edit check" write protocol under
-// the exact races the release review reproduced. If the SKILL.md wording
-// changes, update the model and anchors here to match: the model IS the
-// executable form of the published contract.
+// Contract tests for the shared settings.json write protocol: the lock of
+// lib/settings-lock.js, a unique temp file, a byte-for-byte re-read and an
+// ownership check before the rename. The settings commands (`cah clock`,
+// `cah nobg`, …) follow it through lib/settings-file.js; here a small model
+// of the protocol runs it under the exact races a release review reproduced.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -21,39 +16,15 @@ import { tmpdir } from 'node:os';
 import {
   ProbeBusyError, enableProbe,
 } from '../lib/probe.js';
-import { UNSAFE_SHELL_CHARS } from '../lib/settings-file.js';
 import {
   acquireSettingsLock, releaseSettingsLock, settingsLockOwned,
 } from '../lib/settings-lock.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// Normalize CRLF -> LF once at the source: a Windows checkout (core.autocrlf)
-// converts the checked-in LF line endings to CRLF, and every regex below
-// anchored on `$`/end-of-line would otherwise capture a trailing \r.
-const readSkill = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
-const CLOCK = readSkill(join(__dirname, '..', 'templates', 'skills', 'clock', 'SKILL.md'));
 const SETTINGS_LOCK_URL = pathToFileURL(join(__dirname, '..', 'lib', 'settings-lock.js')).href;
 
-describe('clock refresh interval contract', () => {
-  it('publishes seconds and converts the legacy millisecond override', () => {
-    const entry = CLOCK.match(/```json\n(\{[\s\S]*?\})\n```/);
-    assert.ok(entry, 'clock must publish its statusLine entry');
-    assert.equal(JSON.parse(entry[1]).refreshInterval, 60);
-    assert.match(CLOCK, /Math\.max\(5, Math\.ceil\(n \/ 1000\)\)/);
-    assert.doesNotMatch(CLOCK, /refreshInterval[": ]+60000/);
-    assert.match(CLOCK, /erroneous millisecond value `60000`/);
-  });
-});
-
-function commandLines(text) {
-  return text.match(/^node "<HOME>[^\n]*$/gm) || [];
-}
-
-// Faithful transcription of the "Lock settings.json for the whole
-// read-modify-write cycle" + "Atomic write only — with a concurrent-edit
-// check" rules the clock SKILL.md publishes, executed through the real shared
-// module lib/settings-lock.js (built on lib/lease-lock.js directory
-// leases). Steps as documented:
+// A model of the read-modify-write protocol, executed through the real shared
+// module lib/settings-lock.js (built on lib/lease-lock.js directory leases):
 // 0. acquire the shared cross-process settings lock via
 //    acquireSettingsLock(): bounded ~30 s wait (~25 ms between attempts;
 //    hooks.acquireDeadlineMs scales it down for tests). An ownerless lock is
@@ -65,7 +36,7 @@ function commandLines(text) {
 //    unrecognized — never blind deletion. If the lock cannot be acquired,
 //    refuse with reason 'lock-timeout';
 // 1. read the raw settings text;
-// 2. apply the skill's own edits to the parsed object;
+// 2. apply the edits to the parsed object;
 // 3. serialize with JSON.stringify(value, null, 2) + "\n";
 // 4. write to a FRESH UNIQUE temp beside settings.json — never into an
 //    existing settings.json.tmp* path;
@@ -82,7 +53,7 @@ function commandLines(text) {
 //    concurrent-edit refusal, an unreadable-JSON abort, and any thrown
 //    error.
 // hooks.beforeFinalRename is the test seam standing for "anything that can
-// happen while the agent works" — the concurrent writer lands there, before
+// happen while the writer works" — the concurrent writer lands there, before
 // the verification the rule mandates.
 const LEASE_STALE_MS = 5 * 60 * 1000; // the published 5-minute lease window
 
@@ -123,105 +94,8 @@ function documentedAtomicSave(settingsPath, mutator, hooks = {}) {
   }
 }
 
-describe('published clock settings instructions', () => {
-  it('publishes exactly the two cah-bin command lines, double-quoted', () => {
-    assert.deepEqual(commandLines(CLOCK).sort(), [
-      'node "<HOME>/.claude/cah-bin/bin/cah-stamp.js"',
-      'node "<HOME>/.claude/cah-bin/bin/cah-status.js"',
-    ]);
-  });
-
-  it('the published command line still runs through the platform shell for a safe spaced home', () => {
-    const home = join(mkdtempSync(join(tmpdir(), 'cah-contract-home-')), 'user home (ok)');
-    mkdirSync(join(home, '.claude', 'cah-bin', 'bin'), { recursive: true });
-    const bin = join(home, '.claude', 'cah-bin', 'bin', 'cah-status.js');
-    writeFileSync(bin, "process.stdout.write('CAH_CONTRACT_OK');" + '\n');
-    const literal = commandLines(CLOCK).find((line) => line.includes('cah-status.js'));
-    const homeSep = String.fromCharCode(92);
-    const command = literal.split('<HOME>').join(home.split(homeSep).join('/'));
-    const shell = process.platform === 'win32'
-      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command],
-        { encoding: 'utf8', windowsVerbatimArguments: true })
-      : spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
-    assert.equal(shell.status, 0, `shell run failed: ${shell.stderr}`);
-    assert.equal(shell.stdout.trim(), 'CAH_CONTRACT_OK',
-      'the published double-quoted command must reach the script through the shell');
-    rmSync(join(home, '..'), { recursive: true, force: true });
-  });
-
-  it('the documented unsafe-character list matches the library refusal policy exactly', () => {
-    const refused = ['"', '`', '$', '&', '<', '>', '|', ';', '^', '!', '%'];
-    for (const ch of refused) {
-      assert.equal(UNSAFE_SHELL_CHARS.test(ch), true,
-        `the library must refuse ${JSON.stringify(ch)} like the templates document`);
-    }
-    for (const ch of ['(', ')', ' ', '-', '_', '.', ',', "'", '+', '=', '@', '#']) {
-      assert.equal(UNSAFE_SHELL_CHARS.test(ch), false,
-        `the library must treat ${JSON.stringify(ch)} as safe like the templates promise`);
-    }
-    for (const [name, text] of [['clock', CLOCK]]) {
-      const anchor = text.indexOf('check the expanded home path');
-      assert.ok(anchor !== -1, `${name}: unsafe-path section missing`);
-      const start = text.indexOf('```', anchor);
-      const end = text.indexOf('```', start + 3);
-      const documented = text.slice(start + 3, end).trim().split(/\s+/).sort();
-      assert.deepEqual(documented, [...refused].sort(),
-        `${name}: documented unsafe characters must mirror UNSAFE_SHELL_CHARS`);
-      assert.match(text, /control characters \(code points U\+0000 through U\+001F\)/,
-        `${name}: the control-character refusal must be documented`);
-      assert.match(text, /Refuse unsafe home paths before writing anything/,
-        `${name}: the refusal instruction must be present`);
-    }
-  });
-
-  it('prescribes the safe write protocol and no longer the fixed-name tmp+rename', () => {
-    for (const [name, text] of [['clock', CLOCK]]) {
-      assert.match(text, /settings\.json\.tmp\.<random-suffix>/,
-        `${name}: a unique per-invocation temp name must be prescribed`);
-      assert.match(text, /Never write into a pre-existing `settings\.json\.tmp\*/ ,
-        `${name}: a pre-existing settings.json.tmp must be declared untouchable`);
-      assert.match(text, /Immediately before the final rename/,
-        `${name}: the pre-rename verification must be mandated`);
-      assert.match(text, /refuse to publish/, `${name}: refusal on conflict must be mandated`);
-      assert.match(text, /byte for byte/, `${name}: byte-for-byte verification mandated`);
-      assert.match(text, /Never delete `settings\.json` itself/,
-        `${name}: the never-delete rule must stay intact`);
-      assert.doesNotMatch(text, /write to `settings\.json\.tmp`, then rename/,
-        `${name}: the old unsafe fixed-name instruction must be gone`);
-      assert.ok((text.match(/safe write protocol/g) || []).length >= 2,
-        `${name}: every save site must reference the shared protocol`);
-      assert.match(text, /settings\.json\.lock/,
-        `${name}: the shared cross-process settings lock must be prescribed`);
-      assert.match(text, /owner\.json/,
-        `${name}: the lock owner file must be prescribed`);
-      assert.match(text, /process id/, `${name}: the owner payload must pin the process id`);
-      assert.match(text, /epoch ms/, `${name}: the owner payload must pin the epoch ms`);
-      assert.match(text, /more than 5 minutes old/,
-        `${name}: the published 5-minute lease window must be pinned`);
-      assert.match(text, /lib\/lease-lock\.js/,
-        `${name}: the lock must mirror the library's lease semantics`);
-      assert.match(text, /settings\.json\.lock\.stale-<pid>-<random-suffix>/,
-        `${name}: abandoned-lock recovery must rename the lock aside`);
-      assert.match(text, /about 30 seconds/,
-        `${name}: the bounded lock wait must be pinned`);
-      assert.match(text, /ignores it/,
-        `${name}: the non-cooperating-writer limitation must be stated`);
-      assert.match(text, /Release the lock on EVERY exit path/,
-        `${name}: lock release on every exit path must be mandated`);
-      assert.match(text, /lib\/settings-lock\.js/,
-        `${name}: the executable lock implementation must be referenced`);
-      assert.match(text, /possibly-initializing/,
-        `${name}: an ownerless lock must be documented as possibly-initializing, never abandoned`);
-      assert.match(text, /quarantine/,
-        `${name}: unrecognized reclaimed content must be quarantined, not deleted`);
-      assert.match(text, /still carries YOUR process id and\s+token/,
-        `${name}: release must be conditional on still owning the lock`);
-      assert.match(text, /re-verify the lock owner immediately before the\s+final rename/,
-        `${name}: pre-rename ownership re-verification must be mandated`);
-    }
-  });
-
-  it('the published protocol preserves a foreign settings.json.tmp and still saves safely', () => {
+describe('settings write protocol', () => {
+  it('the protocol preserves a foreign settings.json.tmp and still saves safely', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -252,7 +126,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published protocol refuses to publish when a concurrent edit landed', () => {
+  it('the protocol refuses to publish when a concurrent edit landed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-race-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -299,7 +173,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published protocol releases the settings lock after a successful save', () => {
+  it('the protocol releases the settings lock after a successful save', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-lock-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -315,7 +189,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published protocol refuses to write while a live fresh lock is held, and never deletes that lock', () => {
+  it('the protocol refuses to write while a live fresh lock is held, and never deletes that lock', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-busy-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -345,7 +219,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published protocol recovers an abandoned stale lock and saves', () => {
+  it('the protocol recovers an abandoned stale lock and saves', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-stale-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -374,7 +248,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published protocol recovers an abandoned dead-holder lock and saves', () => {
+  it('the protocol recovers an abandoned dead-holder lock and saves', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-dead-'));
     try {
       const dead = spawnSync(process.execPath, ['-e', '']);
@@ -403,7 +277,7 @@ describe('published clock settings instructions', () => {
     }
   });
 
-  it('the published read-modify-write keeps rewake and clock hooks coexisting', () => {
+  it('the read-modify-write keeps rewake and clock hooks coexisting', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cah-skill-contract-hooks-'));
     try {
       const settingsPath = join(dir, 'settings.json');
@@ -698,7 +572,7 @@ describe('two real cooperating writer processes at the commit boundary', () => {
     }
   });
 
-  it('without the lock the same interleave silently loses the clock hook (the published lock is load-bearing)', async () => {
+  it('without the lock the same interleave silently loses the clock hook (the lock is load-bearing)', async () => {
     const { dir, settingsPath, state } = await runTwoWriterRace(false);
     try {
       assert.deepEqual(state.clock.result, { published: true, conflict: false },

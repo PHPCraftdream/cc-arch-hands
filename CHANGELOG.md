@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cah clock on|off|status [--global|--local] [--cwd PATH]`: the statusLine and the `Stop`/`PostToolUse` chat stamps of `/clock`, written in one step under the shared settings lock. It moves older entries (a bare `cah-status`, another home, a refresh interval in milliseconds) to the current form, keeps every foreign hook, and refuses invalid JSON, an unsafe bin path and a file where `cah probe statusline` is running. `on` writes nothing to a file whose `statusLine` belongs to another tool; `on --force` replaces it and prints the old entry.
+
+### Changed
+
+- The `/clock` skill only runs `cah clock`; the agent no longer edits `settings.json` itself. Two behaviours change: the global scope also covers every ccgp profile and a `CLAUDE_CONFIG_DIR`, and `/clock --off` clears only the global scope (it used to clear the project too); use `/clock --off --here` for the project.
+
 ## [0.21.0] - 2026-12-21
 
 Upgrading: a plain `cah install` now writes 20 commands and 20 agents and removes the older ones a previous version installed. To keep them, run `cah replace-old off` **before** installing; to get them again, `cah install --old-models`. The names have shifted: `o1*` was Opus 5 and is now Opus 5.5, `s1*` was Sonnet 5 and is now Sonnet 5.5.

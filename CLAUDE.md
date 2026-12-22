@@ -55,7 +55,7 @@ Mod code has no Node built-ins and Claude Code's validator follows `$` only into
 
 **Companion bins.** Six companion runtime bins are installed under the shared bin root:
 the legacy `/checkpoint-watch` hook → `cah-checkpoint-hint`, `/clock` → `cah-status`
-(statusLine) + `cah-stamp` (Stop+PostToolUse hook), the opt-in probe →
+(statusLine) + `cah-stamp` (Stop+PostToolUse hook), written by `cah clock on|off|status`, the opt-in probe →
 `cah-status-probe`, `/nobg` → `cah-nobg` (a `PreToolUse` hook on `Bash` that denies a command detaching a job; the catch list is the header of `bin/cah-nobg.js`; one quote-aware scan, no shell grammar, fail-open; written by `cah nobg on|off|status` → `lib/cli-nobg.js` → `lib/nobg.js`, global scope covers every ccgp profile), and `/rewake` → `cah-rewake` (async `StopFailure` hook with
 `asyncRewake` that backs off and exits 2 to wake a session an API error cut
 off, plus an async `Stop` hook that resets its per-session counter). `cah-rewake`
@@ -103,8 +103,8 @@ does a wipe-and-prune of orphans, foreign files are never touched. The bins are
 (`Scope.resolveBinDir()` ignores `--local`/`--cwd`) — there is one stable
 copy, and even project-local `settings.json` points at it. The npm package still
 declares the bins in `package.json` `bin` for backward compat, but the skills
-no longer rely on PATH resolution. **The `/clock`
-SKILL.md migrates a pre-0.4.0 bare-name `command` to the absolute path on
+no longer rely on PATH resolution. **`cah clock on`
+migrates a pre-0.4.0 bare-name `command` to the absolute path on
 re-run.**
 
 Publication is dependency-first: the managed package boundary and the library
@@ -165,15 +165,17 @@ is never exposed before its complete mirrored dependency chain is present.
 | `lib/cli-checkpoint-watch.js` | `cah checkpoint-watch on [--commit]` / `off` / `status` `[--cwd PATH]`; refuses a folder outside a Git repository |
 | `lib/checkpoint-idle.js` | `updateIdle` / `readIdleState` / `idleIn` — the `cahCheckpointIdle` key (`enable` with mode and minutes, `mute`, `disable`) in one settings file, via the shared `editSettings` of `lib/checkpoint-watch.js` |
 | `lib/cli-checkpoint-idle.js` | `cah checkpoint-idle on [--commit] [--minutes N]` / `off` / `status` `[--global\|--local] [--cwd PATH]`: project default, `--global` = `~/.claude` + every ccgp profile |
-| `lib/cli-settings-commands.js` | `SettingsCommands` — `rewake`, `checkpoint-watch`, `checkpoint-idle` and `nobg` keyed by subcommand name; `lib/cli.js` dispatches to it from its `default` branch (keeps `cli.js` under the 1000-line limit) |
-| `lib/settings-targets.js` | `settingsTargets` — the settings.json files for `--global` (user + ccgp profiles) or `--local`/`--cwd`; shared by `cah rewake` and `cah checkpoint-idle` |
-| `lib/sentinel-hooks.js` | `createHookEditor` — add/update/remove a sentinel-tagged (`cah-hook:v1`, `cah-name`) hook set in one settings.json under the shared lock with CAS publish; `rewake.js` and `nobg.js` are thin wrappers around it |
-| `lib/settings-file.js` | `parseSettings` / `settingsText` / `editSettings` and `SettingsFileError` — the one settings.json reader, renderer (keeps indent, BOM-free, CRLF-aware) and lock + CAS edit behind `sentinel-hooks.js`, `checkpoint-watch.js` and `checkpoint-idle.js` |
+| `lib/cli-settings-commands.js` | `SettingsCommands` — `rewake`, `checkpoint-watch`, `checkpoint-idle`, `nobg`, `clock` and `replace-old` keyed by subcommand name; `lib/cli.js` dispatches to it from its `default` branch (keeps `cli.js` under the 1000-line limit) |
+| `lib/settings-targets.js` | `settingsTargets` — the settings.json files for `--global` (user + ccgp profiles) or `--local`/`--cwd`; shared by `cah rewake`, `cah nobg`, `cah clock` and `cah checkpoint-idle` |
+| `lib/sentinel-hooks.js` | `createHookEditor` — add/update/remove a sentinel-tagged (`cah-hook:v1`, `cah-name`) hook set in one settings.json under the shared lock with CAS publish; `rewake.js` and `nobg.js` are thin wrappers around it; `clock.js` uses its `state`/`addOurs`/`stripOurs` on a parsed object |
+| `lib/settings-file.js` | `parseSettings` / `settingsText` / `editSettings` and `SettingsFileError` — the one settings.json reader, renderer (keeps indent, BOM-free, CRLF-aware) and lock + CAS edit behind `sentinel-hooks.js`, `clock.js`, `checkpoint-watch.js` and `checkpoint-idle.js` |
 | `bin/cah-nobg.js` | `PreToolUse` Bash hook: `findDetached(command)` returns the deny reason (the catch list is in its header comment), the hook answers `permissionDecision: deny`; any error allows |
 | `lib/cli-probe.js` | `cah probe statusline start\|stop\|status` (kept out of `cli.js`, which has a 1000-line limit) |
 | `lib/marked-section.js` | `createMarkedSection` — add, refresh and remove one marker-delimited block in a user file (Codex `AGENTS.md`, OMP `APPEND_SYSTEM.md`): CRLF-aware, a file that held only the block is removed with it |
 | `lib/nobg.js` | `updateNobg` / `readNobgState` — the one `PreToolUse` `Bash` hook of `cah-nobg` (`cah-name: nobg`) |
-| `lib/cli-hook-command.js` | `createHookCommand` — the body of `cah <name> on` / `off` / `status` for one companion bin's hook set in settings.json; `cli-nobg.js` and `cli-rewake.js` are thin wrappers (rewake adds its log tail to `status`) |
+| `lib/cli-hook-command.js` | `createHookCommand` — the body of `cah <name> on` / `off` / `status` for one companion bin's hook set in settings.json; `cli-nobg.js`, `cli-rewake.js` and `cli-clock.js` are thin wrappers (rewake adds its log tail to `status`, clock names two `bins` and takes `on --force`) |
+| `lib/clock.js` | `updateClock` / `readClockState` — the `statusLine` entry (`cah-status:v1`, `cah-name: clock`) and the `Stop`/`PostToolUse` stamp hooks in one lock + CAS edit; a foreign statusLine needs `force`, an armed probe is refused |
+| `lib/cli-clock.js` | `cah clock on [--force]` / `off` / `status`, with `--global` (user + ccgp profiles), `--local` or `--cwd PATH`; the `/clock` skill only runs it |
 | `lib/cli-nobg.js` | `cah nobg on` / `off` / `status`, with `--global` (user + ccgp profiles), `--local` or `--cwd PATH` |
 | `lib/rewake.js` | `updateRewake` / `readRewakeState` — add/remove the sentinel-tagged (`cah-hook:v1`, `cah-name: rewake`) StopFailure/Stop hooks in one settings.json with lock + CAS publish |
 | `lib/cli-rewake.js` | `cah rewake on` / `off` / `status`, with `--global`, `--local` or `--cwd PATH`: global = `~/.claude/settings.json` + every ccgp profile |
