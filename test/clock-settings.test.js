@@ -24,6 +24,8 @@ const on = (path, extra = {}) => updateClock(path, 'enable', { ...OPTIONS, ...ex
 const off = (path) => updateClock(path, 'disable');
 const state = (path) => readClockState(path, OPTIONS);
 const states = (statusLine, Stop, PostToolUse) => ({ statusLine, Stop, PostToolUse });
+// Our hooks as they sit in settings.json: an array of matcher entries per event.
+const savedHooks = () => Object.fromEntries(Object.entries(clockHooks(BIN_DIR)).map(([event, entry]) => [event, [entry]]));
 
 function settingsFile(t, value) {
   const path = join(tempDir(t, 'cah-clock-set'), 'settings.json');
@@ -91,7 +93,7 @@ describe('clock settings wiring', () => {
     assert.deepEqual(on(path), { outcome: 'updated', replaced: null });
     const saved = readJson(path);
     assert.deepEqual(saved.statusLine, { ...clockStatusLine(BIN_DIR, {}), padding: 2 });
-    assert.deepEqual(saved.hooks, clockHooks(BIN_DIR));
+    assert.deepEqual(saved.hooks, savedHooks());
 
     assert.equal(on(path, { binDir: 'D:/other/bin' }).outcome, 'updated');
     assert.equal(readJson(path).hooks.Stop.length, 1, 'a moved bin replaces the hook, never adds a second');
@@ -101,7 +103,7 @@ describe('clock settings wiring', () => {
     const path = settingsFile(t, { statusLine: clockStatusLine(BIN_DIR, {}) });
     assert.equal(on(path).outcome, 'updated');
     assert.deepEqual(state(path), states('enabled', 'enabled', 'enabled'));
-    const hooksOnly = settingsFile(t, { hooks: clockHooks(BIN_DIR) });
+    const hooksOnly = settingsFile(t, { hooks: savedHooks() });
     assert.equal(on(hooksOnly).outcome, 'updated');
     assert.deepEqual(state(hooksOnly), states('enabled', 'enabled', 'enabled'));
   });
@@ -120,7 +122,7 @@ describe('clock settings wiring', () => {
   });
 
   it('disable leaves a foreign statusLine and still removes our hooks', (t) => {
-    const path = settingsFile(t, { statusLine: FOREIGN_LINE, hooks: clockHooks(BIN_DIR) });
+    const path = settingsFile(t, { statusLine: FOREIGN_LINE, hooks: savedHooks() });
     assert.equal(off(path).outcome, 'disabled');
     assert.deepEqual(readJson(path), { statusLine: FOREIGN_LINE });
     assert.equal(off(path).outcome, 'not-enabled');
